@@ -18,7 +18,7 @@ describe('judgeWithGemini', () => {
   })
 
   it('names the model the judgement will be stamped with', () => {
-    expect(JUDGE_FALLBACK_MODEL).toBe('gemini-3.8-flash')
+    expect(JUDGE_FALLBACK_MODEL).toBe('gemini-4-hydrogen')
   })
 
   it('refuses an answer that is not one of the two words', async () => {

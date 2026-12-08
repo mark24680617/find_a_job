@@ -70,7 +70,7 @@ const resume = (over: Partial<StoredResume> = {}): StoredResume => ({
 
 const judgement = (verdict: 'pass' | 'fail' | 'unjudged', questionId: string, judge: 'jev' | 'gemini' = 'jev') => ({
   bulletId: 'b1', questionId, noul: judge === 'jev' ? 0.2 : null, verdict,
-  model: judge === 'jev' ? 'jev-1.13.0' : 'gemini-3.8-flash', judge,
+  model: judge === 'jev' ? 'jev-1.13.0' : 'gemini-4-hydrogen', judge,
 })
 
 const post = (id = 'current') =>

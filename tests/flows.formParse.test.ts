@@ -57,7 +57,7 @@ describe('runFormParse', () => {
 
     expect(sent(generate).prompt).toEqual([
       { media: { url: 'data:image/png;base64,c2hvdA==', contentType: 'image/png' } },
-      { text: 'Pasted form text:\nQuestion 1' },
+      { text: 'Pasted form text:\n<application_form>\nQuestion 1\n</application_form>' },
     ])
   })
 
@@ -524,12 +524,14 @@ describe('runFormParse — the completeness guard', () => {
   })
 
   it('keeps the first read when the second look cannot be had', async () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0)
     const generate = vi.fn<GenerateCall>()
     generate.mockImplementationOnce(() => Promise.resolve({ output: collapsedRead }))
     generate.mockImplementation(() => Promise.reject(new Error('503 Service Unavailable')))
     await expect(runFormParse(pasted, generate)).resolves.toEqual(collapsedRead)
     // The first read, then the second look and the one retry generateStructured gives it.
     expect(generate).toHaveBeenCalledTimes(3)
+    random.mockRestore()
   })
 
   it('asks once when the first read covers the form', async () => {

@@ -12,14 +12,35 @@ export function normalizeWs(s: string): string {
 /** The longest a quote may be. Exported because the mock's debrief guard holds the same line. */
 export const QUOTE_CAP = 240
 
+/**
+ * A prompt shows third-party text with each `<` that begins one of its block tags written `&lt;`
+ * (`src/ai/prompts/untrusted.ts`), so what a model copies from it can carry `&lt;` where the source
+ * has `<`. This reads it back.
+ */
+export function unescapeTags(text: string): string {
+  return text.replace(/&lt;/g, '<')
+}
+
+/**
+ * The form of a model's quote that the source holds, or null: as copied, or read back through
+ * `unescapeTags`. Either form must be in the source, so this lets through nothing the source does
+ * not say.
+ */
+export function inSource(haystack: string, quote: string): string | null {
+  if (haystack.includes(quote)) return quote
+  const read = unescapeTags(quote)
+  return read !== quote && haystack.includes(read) ? read : null
+}
+
 export function verifyQuotes(quotes: string[], text: string): string[] {
   const haystack = normalizeWs(text)
   const kept: string[] = []
   for (const raw of quotes) {
     const q = normalizeWs(raw)
     if (q === '' || q.length > QUOTE_CAP) continue
-    if (!haystack.includes(q)) continue
-    if (!kept.includes(q)) kept.push(q)
+    const found = inSource(haystack, q)
+    if (found === null) continue
+    if (!kept.includes(found)) kept.push(found)
   }
   return kept
 }

@@ -18,7 +18,7 @@ vi.mock('@/lib/apiFetch', () => ({
   ApiError: class ApiError extends Error {},
 }))
 
-import { ReviewPane } from '@/components/review/ReviewPane'
+import { ReviewPane, storyNoteFor } from '@/components/review/ReviewPane'
 
 const question = (over: Partial<Question> = {}): Question => ({
   q: 'Describe a backend system you designed end to end.',
@@ -141,6 +141,22 @@ describe('ReviewPane — the story affordance', () => {
     const markup = html(question({ story: STORY }))
     expect(markup).toContain('what happened')
     expect(markup).toContain('into your profile')
+  })
+})
+
+describe('storyNoteFor — what the pane says a learned story did', () => {
+  it('counts the facts it saved', () => {
+    expect(storyNoteFor(1, 0)).toBe('Saved to your profile — 1 new fact.')
+    expect(storyNoteFor(3, 2)).toBe('Saved to your profile — 3 new facts.')
+  })
+  it('does not call a story whose every fact was dropped "nothing new"', () => {
+    expect(storyNoteFor(0, 2)).toBe(
+      'Story saved — but nothing was added to your profile: what was read from it couldn’t be matched to your exact words.',
+    )
+  })
+  it('says nothing new when nothing was read from it, or the count is missing', () => {
+    expect(storyNoteFor(0, 0)).toBe('Story saved — nothing new to learn from it.')
+    expect(storyNoteFor(0, undefined)).toBe('Story saved — nothing new to learn from it.')
   })
 })
 

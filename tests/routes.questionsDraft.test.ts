@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { Application, AskHuman, ClarifyAnswer, Fact, ParsedJob, Profile, Question } from '@/lib/types'
 import type { AnswerDraftOut, ProfileIngestOut } from '@/ai/schemas'
@@ -89,7 +90,7 @@ const post = (body?: unknown) =>
 
 const ctx = (id: string, idx: string) => ({ params: Promise.resolve({ id, idx }) })
 
-const patchOf = () => updateApplication.mock.calls[0][2] as Partial<Application>
+const patchOf = () => updateApplication.mock.calls.at(-1)![2] as Partial<Application>
 const written = (i = 0) => (patchOf().questions as Question[])[i]
 const flowInput = () => runAnswerDraft.mock.calls[0][0] as AnswerDraftInput
 
@@ -809,5 +810,91 @@ describe('POST .../questions/[idx]/draft — the story behind the answer', () =>
     setProfile.mockRejectedValue(new Error('socket hang up'))
     await expect(POST(post({ story: STORY }), ctx('app-1', '0'))).rejects.toThrow('socket hang up')
     expect(runAnswerDraft).not.toHaveBeenCalled()
+  })
+
+  const hashOf = (s: string) => createHash('sha256').update(s.trim()).digest('hex')
+  const learnWrite = () => (updateApplication.mock.calls[0][2] as Partial<Application>).questions as Question[]
+
+  it('keeps only the story’s facts whose snippet the story contains, and says how many it dropped', async () => {
+    runProfileIngest.mockResolvedValue({
+      ...ingested,
+      facts: [...ingested.facts, { id: 'f2', claim: 'Led a team of twelve engineers', sourceSnippet: 'I led a team of twelve.', tags: ['leadership'] }],
+    })
+    const res = await POST(post({ story: STORY }), ctx('app-1', '0'))
+    expect((setProfile.mock.calls[0][1] as Profile).facts.map((f) => f.claim)).toEqual([facts[0].claim, ingested.facts[0].claim])
+    await expect(res.json()).resolves.toMatchObject({ newFacts: 1, storyDropped: 1, storyLearned: true })
+  })
+
+  it('drops a story fact whose snippet differs from the story only in its apostrophe, and counts it', async () => {
+    runProfileIngest.mockResolvedValue({ ...ingested, facts: [{ ...ingested.facts[0], sourceSnippet: "I'd never shipped a ledger." }] })
+    const res = await POST(post({ story: 'I’d never shipped a ledger.' }), ctx('app-1', '0'))
+    await expect(res.json()).resolves.toMatchObject({ newFacts: 0, storyDropped: 1, storyLearned: true })
+  })
+
+  it('answers storyDropped 0 when no story was learned', async () => {
+    const res = await POST(post({}), ctx('app-1', '0'))
+    await expect(res.json()).resolves.toMatchObject({ storyDropped: 0, storyLearned: false })
+  })
+
+  it('never lets the story replace a standard answer the person has', async () => {
+    runProfileIngest.mockResolvedValue({ ...ingested, standardAnswers: { work_authorization: 'Needs a visa', salary_expectation: '£90,000' } })
+    await POST(post({ story: STORY }), ctx('app-1', '0'))
+    expect((setProfile.mock.calls[0][1] as Profile).standardAnswers).toEqual({ work_authorization: 'UK citizen', salary_expectation: '£90,000' })
+  })
+
+  it('records the learned story on the question after the profile write and before it drafts', async () => {
+    await POST(post({ story: STORY }), ctx('app-1', '0'))
+    expect(updateApplication.mock.calls[0].slice(0, 2)).toEqual(['user-1', 'app-1'])
+    expect(learnWrite()).toEqual([{ ...question(), learnedStoryHash: hashOf(STORY) }, other])
+    expect(setProfile.mock.invocationCallOrder[0]).toBeLessThan(updateApplication.mock.invocationCallOrder[0])
+    expect(updateApplication.mock.invocationCallOrder[0]).toBeLessThan(runAnswerDraft.mock.invocationCallOrder[0])
+  })
+
+  it('composes the learn write from the record as it is after the ingest, not the copy read first', async () => {
+    const edited = question({ q: 'Where are you based? Name the city.', constraints: { type: 'short-text', required: false } })
+    getApplication.mockResolvedValueOnce(application()).mockResolvedValueOnce(application({ questions: [question(), edited] }))
+    await POST(post({ story: STORY }), ctx('app-1', '0'))
+    expect(learnWrite()).toEqual([{ ...question(), learnedStoryHash: hashOf(STORY) }, edited])
+  })
+
+  it('learns nothing twice when a failed draft is retried with the same story', async () => {
+    runAnswerDraft.mockRejectedValueOnce(new FlowOutputError('over the limit: 130 words against a limit of 100 words'))
+    expect((await POST(post({ story: STORY }), ctx('app-1', '0'))).status).toBe(422)
+    getApplication.mockResolvedValue(application({ questions: learnWrite() }))
+    const retry = await POST(post({ story: STORY }), ctx('app-1', '0'))
+    expect(retry.status).toBe(200)
+    expect(runProfileIngest).toHaveBeenCalledTimes(1)
+    expect(setProfile).toHaveBeenCalledTimes(1)
+    await expect(retry.json()).resolves.toMatchObject({ newFacts: 0, storyLearned: false, storyDropped: 0 })
+  })
+
+  it('learns a story edited after a failed draft', async () => {
+    getApplication.mockResolvedValue(withStory({ learnedStoryHash: hashOf(STORY) }))
+    await POST(post({ story: `${STORY} It has not recurred since.` }), ctx('app-1', '0'))
+    expect(runProfileIngest).toHaveBeenCalledTimes(1)
+  })
+
+  it('records a story whose every fact was dropped, so a retry does not pay for it again', async () => {
+    runProfileIngest.mockResolvedValue({ ...ingested, facts: [{ ...ingested.facts[0], sourceSnippet: 'Not in the story at all.' }] })
+    const res = await POST(post({ story: STORY }), ctx('app-1', '0'))
+    await expect(res.json()).resolves.toMatchObject({ newFacts: 0, storyDropped: 1, storyLearned: true })
+    expect(learnWrite()[0].learnedStoryHash).toBe(hashOf(STORY))
+  })
+
+  it('records nothing on a question that changed while the story was read, and still 409s', async () => {
+    const reparsed = application({ questions: [question({ q: 'Why this company?' }), other] })
+    getApplication.mockResolvedValueOnce(application()).mockResolvedValue(reparsed)
+    const res = await POST(post({ story: STORY }), ctx('app-1', '0'))
+    expect(res.status).toBe(409)
+    expect(setProfile).toHaveBeenCalledTimes(1)
+    expect(updateApplication).not.toHaveBeenCalled()
+  })
+
+  it('fills a blank letterhead field only with a value the story itself states', async () => {
+    const story = `${STORY} I worked from the Lisbon office.`
+    runProfileIngest.mockResolvedValue({ ...ingested, contact: { name: 'Tom Candidate', email: '', phone: '', location: 'Lisbon' } })
+    const res = await POST(post({ story }), ctx('app-1', '0'))
+    expect((setProfile.mock.calls[0][1] as Profile).contact).toEqual({ name: '', email: '', phone: '', location: 'Lisbon' })
+    await expect(res.json()).resolves.toMatchObject({ newFacts: 1, storyDropped: 0 })
   })
 })

@@ -161,6 +161,15 @@ describe('guardTakeHomeGuide', () => {
     expect('timeLimit' in out.brief).toBe(false)
   })
 
+  it('keeps a quote copied with the escape the prompt put on a tag-like "<", restoring the brief\'s "<"', () => {
+    // src/ai/prompts/untrusted.ts shows `<JobPosting />` to the model as `&lt;JobPosting />`.
+    const brief = `${BRIEF}\nRender the totals in a <JobPosting /> card.`
+    const copied = { text: 'A card for the totals.', quote: 'Render the totals in a &lt;JobPosting /> card.' }
+    const invented = { text: 'A table.', quote: 'Render the totals in a &lt;Table /> card.' }
+    const { guide: out } = guardTakeHomeGuide(guide({ brief: { ...guide().brief, deliverables: [copied, invented] } }), ids, brief)
+    expect(out.brief.deliverables).toStrictEqual([{ ...copied, quote: 'Render the totals in a <JobPosting /> card.' }])
+  })
+
   it('keeps a quote that differs from the brief only in whitespace, on either side', () => {
     // The brief wraps mid-sentence; the model's copy does not.
     const flat = { text: 'A CSV in, daily totals out.', quote: 'ingests a CSV of transactions and exposes one endpoint that returns the daily totals' }

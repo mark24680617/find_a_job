@@ -2,8 +2,10 @@ import { describe, it, expect, vi } from 'vitest'
 import { runInterviewInterpret } from '@/ai/flows/interviewInterpret'
 import { runPrepBrief } from '@/ai/flows/prepBrief'
 import { type GenerateCall } from '@/ai/genkit'
+import { todayPart } from '@/ai/prompts/answerDraft'
 import { InterviewInterpretOutSchema, PrepBriefOutSchema } from '@/ai/schemas'
 import type { ReportedQuestion, StagePlacement } from '@/lib/practice'
+import { DATE_ASK } from '@/lib/rounds'
 import type { Fact, ParsedJob } from '@/lib/types'
 
 // The Genkit call is injected, so these exercise the real prompts, the real schemas and the
@@ -33,12 +35,12 @@ const interpreted = {
 describe('runInterviewInterpret', () => {
   it('returns the typed round', async () => {
     const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: interpreted }))
-    await expect(runInterviewInterpret({ noticeText: NOTICE }, generate)).resolves.toEqual(interpreted)
+    await expect(runInterviewInterpret({ noticeText: NOTICE, today: '2026-11-19' }, generate)).resolves.toEqual(interpreted)
   })
 
   it('thinks at LOW against the round schema', async () => {
     const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: interpreted }))
-    await runInterviewInterpret({ noticeText: NOTICE }, generate)
+    await runInterviewInterpret({ noticeText: NOTICE, today: '2026-11-19' }, generate)
 
     const req = sent(generate)
     expect(req.config).toEqual({ thinkingConfig: { thinkingLevel: 'LOW' } })
@@ -48,14 +50,46 @@ describe('runInterviewInterpret', () => {
 
   it('sends the notice itself', async () => {
     const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: interpreted }))
-    await runInterviewInterpret({ noticeText: NOTICE }, generate)
+    await runInterviewInterpret({ noticeText: NOTICE, today: '2026-11-19' }, generate)
     expect(textOf(sent(generate))).toContain(NOTICE)
   })
 
   it('keeps a null datetime — an unstated time is stated as unknown, never guessed', async () => {
     const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: interpreted }))
-    const out = await runInterviewInterpret({ noticeText: NOTICE }, generate)
+    const out = await runInterviewInterpret({ noticeText: NOTICE, today: '2026-11-19' }, generate)
     expect(out.datetime).toBeNull()
+  })
+
+  const TODAY = '2026-11-19'
+  const answering = (over: Partial<typeof interpreted> | Record<string, unknown>) =>
+    vi.fn<GenerateCall>(() => Promise.resolve({ output: { ...interpreted, ...over } }))
+
+  it('sends today’s date after the notice, in the words the other dated flows use', async () => {
+    const generate = answering({})
+    await runInterviewInterpret({ noticeText: NOTICE, today: TODAY }, generate)
+    expect(sent(generate).prompt).toEqual([
+      { text: `Interview notice:\n<interview_notice>\n${NOTICE}\n</interview_notice>` },
+      { text: todayPart(TODAY) },
+    ])
+  })
+
+  it('stores no time, and asks for it, when the notice does not name the day it answered with', async () => {
+    const out = await runInterviewInterpret({ noticeText: NOTICE, today: TODAY }, answering({ datetime: '2026-11-26T14:00:00-08:00' }))
+    expect(out.datetime).toBeNull()
+    expect(out.askHuman).toEqual([...interpreted.askHuman, DATE_ASK])
+  })
+
+  it('keeps a time the notice states, and adds no ask', async () => {
+    const notice = 'Technical interview, Thursday, December 3 at 2pm PT, with Sam Okafor.'
+    const out = await runInterviewInterpret({ noticeText: notice, today: TODAY }, answering({ datetime: '2026-12-03T14:00:00-08:00', askHuman: [] }))
+    expect(out).toEqual({ ...interpreted, datetime: '2026-12-03T14:00:00-08:00', askHuman: [] })
+  })
+
+  it('adds the date ask once, even when the model already asked the same question in other words', async () => {
+    const notice = 'Technical interview, Thursday, December 3 at 2pm PT.'
+    const asked = { ...DATE_ASK, why: 'other words' }
+    const out = await runInterviewInterpret({ noticeText: notice, today: TODAY }, answering({ datetime: '2025-12-03T14:00:00-08:00', askHuman: [asked] }))
+    expect(out.askHuman).toEqual([asked])
   })
 })
 

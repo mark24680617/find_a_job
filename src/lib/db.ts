@@ -2,7 +2,7 @@ import { FieldValue } from 'firebase-admin/firestore'
 import { adminAuth, adminDb } from '@/lib/firebase/admin'
 import { utcToday } from '@/lib/dates'
 import { reviewsToday } from '@/lib/resume/meter'
-import type { AcceptedRewrite, AnsweredAsk, Application, Assignment, InterviewRound, Profile, StoredResume, Usage } from '@/lib/types'
+import type { AcceptedRewrite, AnsweredAsk, Application, AskHuman, Assignment, InterviewRound, Profile, StoredResume, Usage, VoiceRule } from '@/lib/types'
 
 // Firestore accessors. Everything is scoped under users/{uid}, so a caller that has
 // authenticated a uid cannot reach another user's data by construction. Mapping only —
@@ -23,6 +23,15 @@ export async function getProfile(uid: string): Promise<Profile> {
 
 export async function setProfile(uid: string, p: Profile): Promise<void> {
   await userDoc(uid).set(p)
+}
+
+/**
+ * Takes these voice rules out of the profile in one `update`, touching nothing else on it — so a
+ * profile write that lands meanwhile is not reverted. `arrayRemove` matches whole elements, so
+ * the caller passes the exact stored objects.
+ */
+export async function removeVoiceRules(uid: string, rules: VoiceRule[]): Promise<void> {
+  await userDoc(uid).update({ voiceRules: FieldValue.arrayRemove(...rules) })
 }
 
 export async function listApplications(uid: string): Promise<Application[]> {
@@ -199,6 +208,24 @@ export async function replaceAssignment(
   assignment: Assignment,
 ): Promise<void> {
   await roundsCol(uid, appId).doc(rid).update({ assignment, takeHome: FieldValue.delete() })
+}
+
+/**
+ * The round's time as the person set it, and the asks that go with it, in one write.
+ *
+ * `null` clears the time, and clearing has to remove the field: the app sets
+ * `ignoreUndefinedProperties` (see `replaceAssignment` above), so `datetime: undefined` would be
+ * dropped and the old time would stay in the calendar export. `FieldValue.delete()` is the
+ * sentinel that removes the key.
+ */
+export async function setInterviewDatetime(
+  uid: string,
+  appId: string,
+  rid: string,
+  datetime: string | null,
+  askHuman: AskHuman[],
+): Promise<void> {
+  await roundsCol(uid, appId).doc(rid).update({ datetime: datetime ?? FieldValue.delete(), askHuman })
 }
 
 /**

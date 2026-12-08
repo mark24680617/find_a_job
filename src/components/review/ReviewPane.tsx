@@ -13,8 +13,9 @@ import {
   LETTER_WORD_TARGET,
 } from '@/lib/letter/letterhead'
 import { readable } from '@/lib/readable'
-import type { Application, Citation, ClarifyAnswer, Fact, Letterhead, Question } from '@/lib/types'
+import type { Application, Citation, ClarifyAnswer, Fact, Letterhead, Question, VoiceRule } from '@/lib/types'
 import { AskHumanQueue } from '@/components/review/AskHumanQueue'
+import { LearnedRules, learnedFrom } from '@/components/review/LearnedRules'
 import { LetterheadPanel } from '@/components/review/LetterheadPanel'
 import {
   ClarifyCards,
@@ -96,13 +97,29 @@ function unsupportedCharacters(body: unknown): {
 /**
  * What the draft endpoint answers with: the question it wrote, and what the story it was
  * given did to the profile. `storyLearned` is false when nothing was told, when the same
- * telling was posted back unchanged, and when the extraction itself failed — so the note
- * below only ever claims a save that actually happened.
+ * telling was posted back unchanged, when an earlier draft that failed already learned it, and
+ * when the extraction itself failed — so the note below only ever claims a save that actually
+ * happened. It is true when every fact read from the story was dropped too: the story is then
+ * recorded as learned with nothing added, and `storyDropped` says how many were left out.
  */
 interface DraftResponse {
   question: Question
   newFacts: number
   storyLearned: boolean
+  storyDropped: number
+}
+
+/**
+ * The note shown after a draft learned its story. A story whose facts were all dropped — none
+ * quoted the person's words — is not "nothing new": something was read and not kept. A missing
+ * `storyDropped` reads as none.
+ */
+export function storyNoteFor(newFacts: number, storyDropped: number | undefined): string {
+  if (newFacts > 0) return `Saved to your profile — ${newFacts === 1 ? '1 new fact' : `${newFacts} new facts`}.`
+  if ((storyDropped ?? 0) > 0) {
+    return 'Story saved — but nothing was added to your profile: what was read from it couldn’t be matched to your exact words.'
+  }
+  return 'Story saved — nothing new to learn from it.'
 }
 
 // The two waits on this screen. Both are a model reading something, so both take the shape
@@ -182,6 +199,7 @@ export function ReviewPane({
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [saveNote, setSaveNote] = useState('')
+  const [learned, setLearned] = useState<VoiceRule[]>([])
   const [active, setActive] = useState<Citation | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
@@ -302,12 +320,7 @@ export function ReviewPane({
         await onFactsChanged()
         // Ten facts or none, the person told it something and deserves to be told what
         // happened to it. Silence here reads as "that did nothing".
-        const facts = res.newFacts === 1 ? '1 new fact' : `${res.newFacts} new facts`
-        setStoryNote(
-          res.newFacts > 0
-            ? `Saved to your profile — ${facts}.`
-            : 'Story saved — nothing new to learn from it.',
-        )
+        setStoryNote(storyNoteFor(res.newFacts, res.storyDropped))
       }
       onQuestionChange(index, res.question)
       return true
@@ -329,6 +342,7 @@ export function ReviewPane({
     setSaving(true)
     setSaveError('')
     setSaveNote('')
+    setLearned([])
     try {
       const res = await apiFetch<unknown>(
         `/api/applications/${app.id}/questions/${index}/finalize`,
@@ -347,6 +361,7 @@ export function ReviewPane({
         onQuestionChange(index, { ...question, final: finalText, status: 'final' })
       }
       setSaveNote('Saved as your final answer.')
+      setLearned(learnedFrom(res))
     } catch (err) {
       const notWired =
         err instanceof ApiError &&
@@ -1121,6 +1136,7 @@ export function ReviewPane({
                   ? 'Unsaved edits'
                   : 'Nothing unsaved')}
           </p>
+          <LearnedRules key={learned[0]?.createdAt ?? 'none'} rules={learned} />
         </div>
         {!exportInDraftRow && exportLines}
       </section>

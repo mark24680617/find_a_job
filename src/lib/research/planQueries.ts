@@ -12,8 +12,13 @@ export interface PlannedQuery {
   intent: 'process' | 'experience' | 'questions' | 'take-home' | 'guide' | 'feedback'
 }
 
-/** Double quotes inside a name would end the phrase early; they are dropped, not escaped. */
-const phrase = (s: string) => `"${s.replace(/"/g, '').trim()}"`
+/**
+ * Double quotes inside a name would end the phrase early; they are dropped, not escaped. The name
+ * is the posting's words, so it is also cut to one line of at most 120 characters, as the prompts
+ * print it (`NAME_MAX` in `src/ai/prompts/untrusted.ts`): the query is printed into the gather
+ * prompt as it stands.
+ */
+const phrase = (s: string) => `"${Array.from(s.replace(/"/g, '').replace(/\s+/g, ' ').trim()).slice(0, 120).join('')}"`
 
 export function planQueries(company: string, role: string, family: RoleFamily, year: number): PlannedQuery[] {
   const c = phrase(company)

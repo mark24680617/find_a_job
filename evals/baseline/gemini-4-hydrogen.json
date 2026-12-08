@@ -1,0 +1,832 @@
+{
+  "schema": 1,
+  "model": "gemini-4-hydrogen",
+  "from": [
+    "2026-12-07T19:57:29.894Z",
+    "2026-12-07T20:31:39.741Z"
+  ],
+  "runs": 3,
+  "flows": {
+    "profileIngest": {
+      "MEDIUM": {
+        "value": {
+          "invocations": 9,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {
+            "storyDropped": 0,
+            "contactDropped": 0
+          },
+          "secondsP50": 11.557,
+          "secondsP95": 18.7065,
+          "tokens": {
+            "input": 1133,
+            "output": 1189.0555555555557,
+            "thought": 2559.6111111111113
+          }
+        },
+        "noise": {
+          "refusalRate": 0.1111111111111111,
+          "schemaRetryRate": 0.1111111111111111,
+          "dropped.storyDropped": 0.1111111111111111,
+          "dropped.contactDropped": 0.1111111111111111,
+          "secondsP50": 1.1557000000000002,
+          "secondsP95": 1.87065,
+          "tokens.input": 113.30000000000001,
+          "tokens.output": 118.90555555555557,
+          "tokens.thought": 255.96111111111114
+        }
+      }
+    },
+    "reconcileFacts": {
+      "MEDIUM": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {
+            "addsNotExtracted": 0
+          },
+          "secondsP50": 12.611,
+          "secondsP95": 14.8115,
+          "tokens": {
+            "input": 1993.1666666666665,
+            "output": 497.5,
+            "thought": 2921.8333333333335
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.3333333333333333,
+          "correctionRate": 0.3333333333333333,
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "secondsP50": 3.008000000000001,
+          "secondsP95": 2.833000000000002,
+          "tokens.input": 199.31666666666666,
+          "tokens.output": 50,
+          "tokens.thought": 1025
+        }
+      }
+    },
+    "jobInterpret": {
+      "MEDIUM": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {},
+          "secondsP50": 6.5095,
+          "secondsP95": 7.911,
+          "tokens": {
+            "input": 1150,
+            "output": 226.5,
+            "thought": 1210
+          }
+        },
+        "noise": {
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "secondsP50": 0.65095,
+          "secondsP95": 0.7911,
+          "tokens.input": 115,
+          "tokens.output": 50,
+          "tokens.thought": 121
+        }
+      }
+    },
+    "formParse": {
+      "MEDIUM": {
+        "value": {
+          "invocations": 6,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {
+            "secondLookKept": 0
+          },
+          "secondsP50": 5.6475,
+          "secondsP95": 6.7385,
+          "tokens": {
+            "input": 1342.5,
+            "output": 399.5,
+            "thought": 991.9166666666666
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.16666666666666666,
+          "correctionRate": 0.16666666666666666,
+          "refusalRate": 0.16666666666666666,
+          "schemaRetryRate": 0.16666666666666666,
+          "secondsP50": 0.56475,
+          "secondsP95": 0.7170000000000005,
+          "tokens.input": 134.25,
+          "tokens.output": 62.33333333333337,
+          "tokens.thought": 101.83333333333326
+        }
+      }
+    },
+    "clarifyDraft": {
+      "MEDIUM": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {},
+          "secondsP50": 13.0695,
+          "secondsP95": 14.466999999999999,
+          "tokens": {
+            "input": 1374,
+            "output": 591.8333333333334,
+            "thought": 2088.833333333333
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.3333333333333333,
+          "correctionRate": 0.3333333333333333,
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "secondsP50": 1.30695,
+          "secondsP95": 1.5020000000000007,
+          "tokens.input": 137.4,
+          "tokens.output": 59.18333333333334,
+          "tokens.thought": 279.6666666666665
+        }
+      }
+    },
+    "answerDraft": {
+      "MEDIUM": {
+        "value": {
+          "invocations": 6,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {},
+          "secondsP50": 10.027000000000001,
+          "secondsP95": 14.0125,
+          "tokens": {
+            "input": 1665,
+            "output": 403.08333333333337,
+            "thought": 2530.9166666666665
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.16666666666666666,
+          "correctionRate": 0.16666666666666666,
+          "refusalRate": 0.16666666666666666,
+          "schemaRetryRate": 0.16666666666666666,
+          "secondsP50": 1.0027000000000001,
+          "secondsP95": 1.40125,
+          "tokens.input": 166.5,
+          "tokens.output": 50,
+          "tokens.thought": 253.09166666666667
+        }
+      }
+    },
+    "coverLetter": {
+      "MEDIUM": {
+        "value": {
+          "invocations": 6,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {},
+          "secondsP50": 22.802,
+          "secondsP95": 28.721,
+          "tokens": {
+            "input": 2462,
+            "output": 613.6666666666666,
+            "thought": 5713.833333333334
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.16666666666666666,
+          "correctionRate": 0.16666666666666666,
+          "refusalRate": 0.16666666666666666,
+          "schemaRetryRate": 0.16666666666666666,
+          "secondsP50": 4.259999999999998,
+          "secondsP95": 5.213999999999999,
+          "tokens.input": 246.20000000000002,
+          "tokens.output": 61.36666666666667,
+          "tokens.thought": 571.3833333333334
+        }
+      }
+    },
+    "letterheadFill": {
+      "LOW": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {
+            "fieldsDropped": 0
+          },
+          "secondsP50": 2.2199999999999998,
+          "secondsP95": 2.5250000000000004,
+          "tokens": {
+            "input": 1315,
+            "output": 65.83333333333333,
+            "thought": 296.8333333333333
+          }
+        },
+        "noise": {
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "dropped.fieldsDropped": 0.3333333333333333,
+          "secondsP50": 0.5,
+          "secondsP95": 0.5,
+          "tokens.input": 131.5,
+          "tokens.output": 50,
+          "tokens.thought": 50
+        }
+      }
+    },
+    "feedbackDistill": {
+      "LOW": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {
+            "voiceRulesDropped": 0.8333333333333333
+          },
+          "secondsP50": 2.415,
+          "secondsP95": 2.6535,
+          "tokens": {
+            "input": 549,
+            "output": 170.16666666666669,
+            "thought": 328.66666666666663
+          }
+        },
+        "noise": {
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "dropped.voiceRulesDropped": 0.33333333333333337,
+          "secondsP50": 0.5,
+          "secondsP95": 0.5,
+          "tokens.input": 54.900000000000006,
+          "tokens.output": 50,
+          "tokens.thought": 50
+        }
+      }
+    },
+    "interviewInterpret": {
+      "LOW": {
+        "value": {
+          "invocations": 6,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {
+            "datetimeDropped": 0.5
+          },
+          "secondsP50": 2.6215,
+          "secondsP95": 3.8445,
+          "tokens": {
+            "input": 773.5,
+            "output": 190.83333333333334,
+            "thought": 351.5
+          }
+        },
+        "noise": {
+          "refusalRate": 0.16666666666666666,
+          "schemaRetryRate": 0.16666666666666666,
+          "dropped.datetimeDropped": 0.16666666666666666,
+          "secondsP50": 0.5,
+          "secondsP95": 1.141,
+          "tokens.input": 77.35000000000001,
+          "tokens.output": 50,
+          "tokens.thought": 113.66666666666663
+        }
+      }
+    },
+    "prepBrief": {
+      "LOW": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {
+            "citationsDropped": 0,
+            "rehearseNotClaims": 1.1666666666666667
+          },
+          "secondsP50": 7.311,
+          "secondsP95": 8.112,
+          "tokens": {
+            "input": 1010,
+            "output": 734.3333333333333,
+            "thought": 1060.8333333333335
+          }
+        },
+        "noise": {
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "dropped.citationsDropped": 0.3333333333333333,
+          "dropped.rehearseNotClaims": 2.3333333333333335,
+          "secondsP50": 0.7311000000000001,
+          "secondsP95": 0.8999999999999995,
+          "tokens.input": 101,
+          "tokens.output": 73.43333333333332,
+          "tokens.thought": 259.66666666666674
+        }
+      }
+    },
+    "mockTurn": {
+      "LOW": {
+        "value": {
+          "invocations": 9,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {
+            "citationsDropped": 0,
+            "followUpDemoted": 0
+          },
+          "secondsP50": 2.2279999999999998,
+          "secondsP95": 2.8555,
+          "tokens": {
+            "input": 1021.9444444444445,
+            "output": 72.27777777777777,
+            "thought": 267.3888888888889
+          }
+        },
+        "noise": {
+          "refusalRate": 0.1111111111111111,
+          "schemaRetryRate": 0.1111111111111111,
+          "dropped.citationsDropped": 0.1111111111111111,
+          "dropped.followUpDemoted": 0.1111111111111111,
+          "secondsP50": 0.5,
+          "secondsP95": 0.5,
+          "tokens.input": 102.19444444444446,
+          "tokens.output": 50,
+          "tokens.thought": 59.22222222222223
+        }
+      }
+    },
+    "mockDebrief": {
+      "LOW": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {
+            "answersTrimmed": 0,
+            "quotesDropped": 0,
+            "rehearseDropped": 0
+          },
+          "secondsP50": 6.984999999999999,
+          "secondsP95": 8.096499999999999,
+          "tokens": {
+            "input": 1527.5,
+            "output": 559.1666666666666,
+            "thought": 1249.5
+          }
+        },
+        "noise": {
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "dropped.answersTrimmed": 0.3333333333333333,
+          "dropped.quotesDropped": 0.3333333333333333,
+          "dropped.rehearseDropped": 0.3333333333333333,
+          "secondsP50": 0.6985,
+          "secondsP95": 1.366999999999999,
+          "tokens.input": 152.75,
+          "tokens.output": 55.916666666666664,
+          "tokens.thought": 124.95
+        }
+      }
+    },
+    "processDigest": {
+      "LOW": {
+        "value": {
+          "invocations": 6,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {
+            "quotesDropped": 0
+          },
+          "secondsP50": 3.809,
+          "secondsP95": 4.693,
+          "tokens": {
+            "input": 924.5,
+            "output": 363,
+            "thought": 593.5
+          }
+        },
+        "noise": {
+          "refusalRate": 0.16666666666666666,
+          "schemaRetryRate": 0.16666666666666666,
+          "dropped.quotesDropped": 0.16666666666666666,
+          "secondsP50": 0.5,
+          "secondsP95": 0.5179999999999998,
+          "tokens.input": 92.45,
+          "tokens.output": 50,
+          "tokens.thought": 59.35
+        }
+      }
+    },
+    "processSynthesize": {
+      "MEDIUM": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {
+            "takeHomeWalkedBack": 0
+          },
+          "secondsP50": 14.295,
+          "secondsP95": 15.913,
+          "tokens": {
+            "input": 2024.5,
+            "output": 1336.8333333333333,
+            "thought": 2421
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.3333333333333333,
+          "correctionRate": 0.3333333333333333,
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "dropped.takeHomeWalkedBack": 0.3333333333333333,
+          "secondsP50": 1.4295,
+          "secondsP95": 3.961999999999998,
+          "tokens.input": 202.45000000000002,
+          "tokens.output": 133.68333333333334,
+          "tokens.thought": 242.10000000000002
+        }
+      }
+    },
+    "takeHomeDigest": {
+      "LOW": {
+        "value": {
+          "invocations": 6,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {
+            "quotesDropped": 0
+          },
+          "secondsP50": 3.907,
+          "secondsP95": 4.7669999999999995,
+          "tokens": {
+            "input": 1124.5,
+            "output": 367.1666666666667,
+            "thought": 574.5
+          }
+        },
+        "noise": {
+          "refusalRate": 0.16666666666666666,
+          "schemaRetryRate": 0.16666666666666666,
+          "dropped.quotesDropped": 0.16666666666666666,
+          "secondsP50": 0.8200000000000003,
+          "secondsP95": 0.5,
+          "tokens.input": 112.45,
+          "tokens.output": 50,
+          "tokens.thought": 66.33333333333326
+        }
+      }
+    },
+    "takeHomeSynthesize": {
+      "MEDIUM": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {
+            "sentencesDropped": 0
+          },
+          "secondsP50": 26.4895,
+          "secondsP95": 27.0985,
+          "tokens": {
+            "input": 3471.833333333333,
+            "output": 2260.666666666667,
+            "thought": 4803.833333333334
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.3333333333333333,
+          "correctionRate": 0.3333333333333333,
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "dropped.sentencesDropped": 0.3333333333333333,
+          "secondsP50": 4.1690000000000005,
+          "secondsP95": 3.5429999999999993,
+          "tokens.input": 347.18333333333334,
+          "tokens.output": 457.3333333333335,
+          "tokens.thought": 528.333333333333
+        }
+      }
+    },
+    "assignmentTranscribe": {
+      "LOW": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {},
+          "secondsP50": 6.342,
+          "secondsP95": 8.957,
+          "tokens": {
+            "input": 2434,
+            "output": 933,
+            "thought": 755.6666666666667
+          }
+        },
+        "noise": {
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "secondsP50": 1.6219999999999999,
+          "secondsP95": 1.1240000000000006,
+          "tokens.input": 243.4,
+          "tokens.output": 93.30000000000001,
+          "tokens.thought": 128.66666666666663
+        }
+      }
+    },
+    "judgeFallback": {
+      "LOW": {
+        "value": {
+          "invocations": 27,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {},
+          "secondsP50": 2.0875,
+          "secondsP95": 2.341,
+          "tokens": {
+            "input": 1072.6666666666667,
+            "output": 47.05555555555556,
+            "thought": 340.6111111111111
+          }
+        },
+        "noise": {
+          "refusalRate": 0.037037037037037035,
+          "schemaRetryRate": 0.037037037037037035,
+          "secondsP50": 0.5,
+          "secondsP95": 0.5,
+          "tokens.input": 107.26666666666668,
+          "tokens.output": 50,
+          "tokens.thought": 50
+        }
+      }
+    },
+    "resumeFindings": {
+      "MEDIUM": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {},
+          "secondsP50": 15.815999999999999,
+          "secondsP95": 16.2515,
+          "tokens": {
+            "input": 2076,
+            "output": 697.1666666666667,
+            "thought": 2600.666666666667
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.3333333333333333,
+          "correctionRate": 0.3333333333333333,
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "secondsP50": 4.097999999999999,
+          "secondsP95": 3.8689999999999998,
+          "tokens.input": 207.60000000000002,
+          "tokens.output": 69.71666666666668,
+          "tokens.thought": 260.0666666666667
+        }
+      }
+    },
+    "bulletRewrite": {
+      "MEDIUM": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "dropped": {},
+          "secondsP50": 25.201500000000003,
+          "secondsP95": 27.925,
+          "tokens": {
+            "input": 2914,
+            "output": 1097.1666666666667,
+            "thought": 5360.833333333334
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.3333333333333333,
+          "correctionRate": 0.3333333333333333,
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "secondsP50": 2.6849999999999987,
+          "secondsP95": 2.7925000000000004,
+          "tokens.input": 291.40000000000003,
+          "tokens.output": 109.71666666666668,
+          "tokens.thought": 536.0833333333334
+        }
+      }
+    }
+  }
+}

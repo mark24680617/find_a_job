@@ -258,6 +258,59 @@ describe('POST .../questions/[idx]/finalize — learning from the edit', () => {
     expect(rules[0].rule).toBe('rule 1')
     expect(rules[11].rule).toBe('replaces adjectives with numbers')
   })
+
+  it('drops a learned rule whose evidence is in neither text, and saves and answers only the rest', async () => {
+    runFeedbackDistill.mockResolvedValue({
+      rules: [
+        { rule: 'replaces adjectives with numbers', evidence: 'fast → 12,000 requests a day' },
+        { rule: 'never says it is excited', evidence: 'I am thrilled → I own' },
+      ],
+    } satisfies FeedbackDistillOut)
+    const res = await POST(post({ final: FINAL }), ctx('app-1', '0'))
+    const body = (await res.json()) as { newRules: VoiceRule[] }
+    expect(body.newRules.map((r) => r.rule)).toEqual(['replaces adjectives with numbers'])
+    expect(savedProfile().voiceRules.map((r) => r.rule)).toEqual(['cuts openers, starts with the fact', 'replaces adjectives with numbers'])
+  })
+
+  it('appends the learned rules to the profile as it is after the distill, not the copy read before', async () => {
+    const first = profile({
+      voiceRules: [
+        { rule: 'cuts openers, starts with the fact', evidence: 'x', createdAt: '2026-08-01T00:00:00.000Z' },
+        { rule: 'removed meanwhile', evidence: 'y', createdAt: '2026-08-02T00:00:00.000Z' },
+      ],
+    })
+    const fresh = profile({ gaps: ['answered meanwhile'] })
+    getProfile.mockResolvedValueOnce(first).mockResolvedValueOnce(fresh)
+
+    await POST(post({ final: FINAL }), ctx('app-1', '0'))
+    expect(flowInput().existingRules).toEqual(['cuts openers, starts with the fact', 'removed meanwhile'])
+    expect(savedProfile()).toEqual({
+      ...fresh,
+      voiceRules: [fresh.voiceRules[0], { rule: 'replaces adjectives with numbers', evidence: 'fast → 12,000 requests a day', createdAt: expect.any(String) }],
+    })
+  })
+
+  it('does not distill again when the same final is saved again', async () => {
+    getApplication.mockResolvedValue(application({ questions: [drafted({ final: FINAL, status: 'final' }), other()] }))
+    const res = await POST(post({ final: FINAL }), ctx('app-1', '0'))
+    expect(res.status).toBe(200)
+    await expect(res.json()).resolves.toMatchObject({ newRules: [] })
+    expect(runFeedbackDistill).not.toHaveBeenCalled()
+    expect(setProfile).not.toHaveBeenCalled()
+  })
+
+  it('still distills a kept final saved again after a re-draft', async () => {
+    getApplication.mockResolvedValue(application({ questions: [drafted({ final: FINAL, status: 'drafted' }), other()] }))
+    await POST(post({ final: FINAL }), ctx('app-1', '0'))
+    expect(runFeedbackDistill).toHaveBeenCalledTimes(1)
+  })
+
+  it('touches nothing when no learned rule’s evidence holds', async () => {
+    runFeedbackDistill.mockResolvedValue({ rules: [{ rule: 'shortens sentences', evidence: 'shortens sentences' }] } satisfies FeedbackDistillOut)
+    const res = await POST(post({ final: FINAL }), ctx('app-1', '0'))
+    await expect(res.json()).resolves.toMatchObject({ newRules: [] })
+    expect(setProfile).not.toHaveBeenCalled()
+  })
 })
 
 describe('POST .../questions/[idx]/finalize — the save never rides on the learning', () => {

@@ -72,12 +72,12 @@ const reasons = (generate: ReturnType<typeof returning>) =>
   correction(generate).split('Why they were rejected:')[1] ?? ''
 
 describe('runReconcileFacts — the request', () => {
-  it('thinks at MEDIUM on the schema', async () => {
+  it('thinks at LOW on the schema', async () => {
     const generate = returning(out())
     await runReconcileFacts(input(), generate)
 
     const req = sent(generate, 0)
-    expect(req.config).toEqual({ thinkingConfig: { thinkingLevel: 'MEDIUM' } })
+    expect(req.config).toEqual({ thinkingConfig: { thinkingLevel: 'LOW' } })
     expect(req.output).toEqual({ schema: ReconcileOutSchema })
     expect(req.system).toContain('You reconcile one fresh extraction against a profile')
   })

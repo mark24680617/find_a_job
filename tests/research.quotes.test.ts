@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isStale, normalizeWs, verifyQuotes } from '@/lib/research/quotes'
+import { inSource, isStale, normalizeWs, verifyQuotes } from '@/lib/research/quotes'
 
 const TEXT = `The onsite was four rounds.\n\nTwo   coding, one system   design,\none behavioral with the hiring manager.`
 
@@ -18,6 +18,21 @@ describe('verifyQuotes', () => {
   })
   it('never lets an empty quote through', () => {
     expect(verifyQuotes(['', '   '], TEXT)).toEqual([])
+  })
+  it('keeps a quote copied with the escape the prompt put on a tag-like "<", as the source has it', () => {
+    // The prompt showed `<WriteUp>` as `&lt;WriteUp>` (src/ai/prompts/untrusted.ts); the source never did.
+    const text = 'We used a <WriteUp> component for the notes.'
+    expect(verifyQuotes(['a &lt;WriteUp> component'], text)).toEqual(['a <WriteUp> component'])
+    expect(verifyQuotes(['a &lt;ReadUp> component'], text)).toEqual([])
+  })
+})
+
+describe('inSource', () => {
+  it('finds a quote as copied, or with the prompt\'s escape read back, and nothing else', () => {
+    expect(inSource('a <b> &lt;c>', 'a <b>')).toBe('a <b>')
+    expect(inSource('a <b> &lt;c>', '&lt;c>')).toBe('&lt;c>')
+    expect(inSource('a <b> &lt;c>', 'a &lt;b>')).toBe('a <b>')
+    expect(inSource('a <b>', '&lt;c>')).toBeNull()
   })
 })
 

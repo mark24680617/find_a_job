@@ -2,6 +2,7 @@ import { runInterviewInterpret } from '@/ai/flows/interviewInterpret'
 import { runPrepBrief } from '@/ai/flows/prepBrief'
 import { FlowOutputError } from '@/ai/genkit'
 import { requireUser } from '@/lib/auth'
+import { utcToday } from '@/lib/dates'
 import {
   createInterview,
   getApplication,
@@ -62,7 +63,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
 
   let out
   try {
-    out = await runInterviewInterpret({ noticeText })
+    out = await runInterviewInterpret({ noticeText, today: utcToday() })
   } catch (error) {
     // The model could not read the notice into the shape the record needs. Nothing has been
     // written, so this is the one failure here that ends the request: 422, with the flow's own

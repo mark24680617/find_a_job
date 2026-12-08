@@ -1,4 +1,5 @@
 import type { Part } from '@/ai/genkit'
+import { inlineField, nameField, untrustedBlock } from '@/ai/prompts/untrusted'
 
 /**
  * The take-home digest prompt: one public write-up in, what it says about this company's
@@ -6,7 +7,10 @@ import type { Part } from '@/ai/genkit'
  * deliverables, evaluation, pitfalls — because the synthesis has two kinds of sentence to keep
  * apart, and the reported half of a guide is built field by field from these. The quote rule is
  * stated here and enforced in code afterwards (`verifyQuotes`): the prompt is what makes the
- * model try, the check is what makes the product honest.
+ * model try, the check is what makes the product honest. The write-up sits in a block of its own
+ * (`untrustedBlock`, §7.3 of the workflow-fixes spec), which changes nothing in it but a forged
+ * tag, and `verifyQuotes` checks each quote against the write-up itself. The company and the
+ * title, on the line before it, are printed quoted (`nameField`, `inlineField`).
  */
 export const TAKE_HOME_DIGEST_SYSTEM = `You digest one public write-up about a company's take-home assignment. Output:
 - task: what the assignment was, in one or two sentences, if the write-up says; else "".
@@ -37,8 +41,8 @@ export function buildTakeHomeDigestPrompt(
   return {
     system: TAKE_HOME_DIGEST_SYSTEM,
     parts: [
-      { text: `Company: ${input.company}\nWrite-up title: ${input.title}` },
-      { text: `The write-up:\n${input.text}` },
+      { text: `Company: ${nameField(input.company)}\nWrite-up title: ${inlineField(input.title)}` },
+      { text: `The write-up:\n${untrustedBlock('write_up', input.text)}` },
     ],
   }
 }

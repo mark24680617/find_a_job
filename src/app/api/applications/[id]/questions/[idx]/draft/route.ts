@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { runAnswerDraft } from '@/ai/flows/answerDraft'
 import { runProfileIngest } from '@/ai/flows/profileIngest'
 import { FlowOutputError } from '@/ai/genkit'
@@ -6,7 +7,7 @@ import { requireUser } from '@/lib/auth'
 import { utcToday } from '@/lib/dates'
 import { getApplication, getProfile, setProfile, updateApplication } from '@/lib/db'
 import { isCoverLetter, needsStoryAsk, readLetterhead, STORY_ASK } from '@/lib/letter/letterhead'
-import { mergeStory } from '@/lib/profileMerge'
+import { keepStoryFacts, mergeStory } from '@/lib/profileMerge'
 import type { Application, AskHuman, ClarifyAnswer, Profile, Question } from '@/lib/types'
 
 // Draft one question's answer from the profile, the posting and whatever the human has told
@@ -112,6 +113,9 @@ function readStory(body: unknown): { story?: string } | string {
 
 const isAnswered = (ask: AskHuman) => Boolean(ask.answer?.trim())
 
+/** What a question records about the story it learned: a hash, not a second copy of their words. */
+const storyHash = (story: string): string => createHash('sha256').update(story.trim()).digest('hex')
+
 /**
  * Still the same question, still asking for the same length. The text alone is not enough: a
  * re-parse can keep the wording and tighten the limit — 250 words down to 100 is an edit real
@@ -187,12 +191,19 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   const story = posted.story ?? asked.story ?? ''
   // Learn it only when it is new. A re-draft posts the same words back every time, and running
   // them through the ingest again would fork one story into a second set of near-identical
-  // facts, each with its own id, all citable.
-  const isNewStory = story.trim() !== '' && story.trim() !== (asked.story ?? '').trim()
+  // facts, each with its own id, all citable. Judged against the hash written with the profile
+  // write when there is one, so a draft that failed after learning does not learn it again;
+  // a question from before that hash is judged against its stored story.
+  const isNewStory =
+    story.trim() !== '' &&
+    (asked.learnedStoryHash !== undefined
+      ? storyHash(story) !== asked.learnedStoryHash
+      : story.trim() !== (asked.story ?? '').trim())
 
   let profile = await getProfile(user.uid)
   let storyLearned = false
   let newFacts = 0
+  let storyDropped = 0
   if (isNewStory) {
     // This is the task's whole point: the telling does not just steer one draft, it becomes
     // part of the profile — atomic facts whose sourceSnippets are the candidate's own words —
@@ -206,8 +217,20 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
       // edit in another tab to land. Merging onto the copy read before that window would
       // write it straight back out, and the count would be off by whatever it reverted.
       const current: Profile = await getProfile(user.uid)
-      const merged = mergeStory(current, ingested)
+      // Only the facts the story itself says: one whose snippet is not in the story cites words
+      // the person never wrote.
+      const { kept, dropped } = keepStoryFacts(ingested, story)
+      const merged = mergeStory(current, kept)
       await setProfile(user.uid, merged)
+      // Recorded with the profile write, on the question as it now stands, so a retry after a
+      // failed draft finds the story learned. A question re-parsed in the window gets nothing.
+      const fresh = await getApplication(user.uid, id)
+      if (fresh && sameQuestion(asked, fresh.questions[at])) {
+        await updateApplication(user.uid, id, {
+          questions: fresh.questions.map((q, i) => (i === at ? { ...q, learnedStoryHash: storyHash(story) } : q)),
+        })
+      }
+      storyDropped = dropped
       newFacts = merged.facts.length - current.facts.length
       profile = merged
       storyLearned = true
@@ -319,5 +342,5 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   // The question, plus what the story did. `newFacts` and `storyLearned` are how the UI knows
   // whether to say "saved to your profile" and whether to re-read the fact bank so the new
   // citations resolve to something.
-  return Response.json({ question: drafted, newFacts, storyLearned })
+  return Response.json({ question: drafted, newFacts, storyLearned, storyDropped })
 }

@@ -59,6 +59,7 @@ export interface Question {
   askHuman: AskHuman[]; final?: string
   clarify?: ClarifyQuestion[]; clarifyAnswers?: ClarifyAnswer[]
   story?: string     // the candidate's own telling behind this answer, in their words
+  learnedStoryHash?: string  // SHA-256 hex of the trimmed story whose facts are in the profile
   status: 'pending' | 'drafted' | 'final'
   kind?: QuestionKind        // absent on every stored question today: no migration
   letter?: Letterhead        // cover-letter questions only

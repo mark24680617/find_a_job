@@ -27,6 +27,8 @@ import { extractIdentity } from '@/lib/profileView'
 import { readSource } from '@/lib/research/community'
 import { runChecks } from '@/lib/resume/checks'
 import { structure } from '@/lib/resume/structure'
+import { checkedDatetime } from '@/lib/rounds'
+import { untrustedBlock } from '@/ai/prompts/untrusted'
 
 const KiB = 1024
 const MiB = 1024 * KiB
@@ -185,6 +187,35 @@ describe('the resume readers — a long line reads in linear time, up to 256 KiB
       }
     }
     await expectLinear((band: string) => runChecks(resume(band)), (n) => fill('a', n), RESUME_MAX)
+  })
+})
+
+describe('checkedDatetime — a notice of numbers and long runs of whitespace reads in linear time', TIMED, () => {
+  const check = (notice: string) => checkedDatetime('2026-11-30T14:00:00Z', notice, '2026-11-19')
+  // Every shape is excluded at every candidate, so the pattern reads the whole notice and answers null.
+  it.each([
+    ['the day, then one long run of whitespace before "pm"', (n: number) => '30' + ' '.repeat(n) + 'pm'],
+    ['nothing but durations and clock times', (n: number) => fill('30-minute 2:30 ', n)],
+    ['long runs of whitespace before "min", again and again', (n: number) => fill('30' + ' '.repeat(63) + 'min ', n)],
+    ['durations after a non-breaking hyphen (U+2011), again and again', (n: number) => fill('30\u2011minute ', n)],
+  ])('%s', async (_, build) => {
+    expect(check(build(KiB))).toBeNull()
+    await expectLinear(check, build, MiB)
+  })
+})
+
+describe('untrustedBlock — a hostile posting reads in linear time, up to 1 MiB', TIMED, () => {
+  // Every third-party text goes through it before any model sees it (workflow-fixes spec §7.3),
+  // and each "<" it meets starts a look ahead for a tag name. The look ahead ends at the next "<"
+  // or the first letters that cannot be a name, so no character is read twice over.
+  it.each([
+    ['nothing but "<"', (n: number) => fill('<', n)],
+    ['"<" and a run of what the look ahead skips', (n: number) => fill('<' + ' _/\u200B'.repeat(15), n)],
+    ['a tag name cut one letter short, again and again', (n: number) => fill('</job_postin', n)],
+    ['spaced letters that run past every name', (n: number) => fill('<s e a r c h o b s e r v a t i o n s x ', n)],
+    ['a name begun, then a run of fillers and dots', (n: number) => fill('<parsed' + '.\u3164\u2800\u2212'.repeat(10), n)],
+  ])('%s', async (_, build) => {
+    await expectLinear((text: string) => untrustedBlock('job_posting', text), build, MiB)
   })
 })
 

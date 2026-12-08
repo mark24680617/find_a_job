@@ -4,6 +4,7 @@ import { requireUser } from '@/lib/auth'
 import { getApplication, getProfile, setProfile, updateApplication } from '@/lib/db'
 import { isCoverLetter } from '@/lib/letter/letterhead'
 import type { Application, Question, VoiceRule } from '@/lib/types'
+import { evidenceHolds } from '@/lib/voiceRules'
 
 // Save the human's final answer to one question, then learn from what they changed. Node
 // runtime (the default): `@/lib/db` reaches Firestore through firebase-admin and the Genkit
@@ -65,8 +66,12 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   // twelve, oldest falling off, and every rule is sent into every answer draft: polishing one
   // letter would teach salutation and cadence rules that then govern hundred-word form answers,
   // and push out rules learned from real ones.
+  //
+  // Nor is the same final saved again: that edit has been through here already, and a repeat
+  // click would be a paid call that can re-learn a rule the person has just removed. A re-draft
+  // sets the status back to drafted, so a final kept through a new draft is still learned from.
   const draft = existing.draft
-  if (!draft || draft.text === final || isCoverLetter(existing)) {
+  if (!draft || draft.text === final || isCoverLetter(existing) || (existing.status === 'final' && existing.final === final)) {
     return Response.json({ question, newRules: [] })
   }
 
@@ -86,19 +91,26 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
       existingRules: profile.voiceRules.map((r) => r.rule),
     })
     const now = new Date().toISOString()
-    newRules = distilled.rules.map((r) => ({ rule: r.rule, evidence: r.evidence, createdAt: now }))
+    newRules = distilled.rules
+      .filter((r) => evidenceHolds(r.evidence, draft.text, final))
+      .map((r) => ({ rule: r.rule, evidence: r.evidence, createdAt: now }))
   } catch (error) {
     if (error instanceof FlowOutputError) return Response.json({ question, newRules: [] })
     throw error
   }
 
-  // No rules distilled is a real, common answer — the edit showed no pattern worth keeping —
-  // so the profile is only touched when there is something to add.
+  // No rules distilled is a real, common answer — the edit showed no pattern worth keeping, or
+  // none whose evidence quotes the edit — so the profile is only touched when there is something
+  // to add.
   if (newRules.length > 0) {
+    // Re-read AFTER the distill, as the draft route does after its ingest: setProfile replaces
+    // the whole document, and a rule removed (or anything else changed) during the seconds the
+    // model spent above would otherwise be written straight back.
+    const current = await getProfile(user.uid)
     // Newest at the end, capped at twelve: the oldest rule is the one that falls off, since
     // the way a person writes now is the better guide to how they will write next.
-    const voiceRules = [...profile.voiceRules, ...newRules].slice(-VOICE_RULES_CAP)
-    await setProfile(user.uid, { ...profile, voiceRules })
+    const voiceRules = [...current.voiceRules, ...newRules].slice(-VOICE_RULES_CAP)
+    await setProfile(user.uid, { ...current, voiceRules })
   }
 
   return Response.json({ question, newRules })

@@ -1,4 +1,4 @@
-import { normalizeWs, QUOTE_CAP } from '@/lib/research/quotes'
+import { inSource, normalizeWs, QUOTE_CAP, unescapeTags } from '@/lib/research/quotes'
 import type { Cited, Quoted, TakeHomeGuide } from '@/lib/types'
 
 /**
@@ -49,12 +49,15 @@ export function guardTakeHomeGuide(
    * A sentence about the brief survives only when the brief really says it: a quote that is
    * empty (every text contains one), longer than a quote may be, or not in the brief at all
    * takes its sentence down with it. Both sides are normalised — a brief pasted from an email
-   * wraps where the mail client wrapped it, and the model's copy of a sentence does not.
+   * wraps where the mail client wrapped it, and the model's copy of a sentence does not. A quote
+   * the model copied with a `<` the prompt escaped is kept with the brief's `<` (`inSource`).
    */
   const quoted = (items: Quoted[]): Quoted[] =>
-    items.filter((item) => {
+    items.flatMap((item) => {
       const quote = normalizeWs(item.quote)
-      return quote !== '' && quote.length <= QUOTE_CAP && haystack.includes(quote)
+      const found = quote !== '' && quote.length <= QUOTE_CAP ? inSource(haystack, quote) : null
+      if (found === null) return []
+      return [found === quote ? item : { ...item, quote: unescapeTags(item.quote) }]
     })
 
   /**

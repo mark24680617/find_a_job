@@ -182,8 +182,14 @@ describe('TakeHomeSection — planned', () => {
     expect(out).not.toContain('Plan the take-home')
   })
 
-  it('says when the web could not be reached', () => {
+  it('says when the web could not be reached, and that the plan rests on the reports it has', () => {
     const out = html(planned({ grounded: false }))
+    expect(out).toContain('The web could not be reached — this rests on the brief and the reports listed below.')
+    expect(out).not.toContain('drawn from the brief alone')
+  })
+
+  it('says the plan is drawn from the brief alone only when the web was lost and nothing was found', () => {
+    const out = html(planned({ grounded: false, sources: [] }))
     expect(out).toContain('The web could not be reached — this is drawn from the brief alone.')
   })
 

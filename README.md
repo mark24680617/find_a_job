@@ -93,7 +93,7 @@ login` is what gives the server side its Firestore credentials locally; on Cloud
 code picks up the runtime service account instead.
 
 ```sh
-npm test          # 2411 tests
+npm test          # 2828 tests
 npm run build     # production build, typecheck included
 ```
 
@@ -162,7 +162,7 @@ flowchart TB
   end
 
   FS["Firestore<br/>users/uid/applications/id/interviews/id"]
-  GEM["Gemini 3.8 Flash"]
+  GEM["Gemini 4 Hydrogen"]
   ATS["ATS APIs<br/>Ashby · Greenhouse · Lever"]
 
   UI -->|"sign in"| AUTH
@@ -178,7 +178,7 @@ flowchart TB
 The client never reads Firestore. It holds a Firebase Auth session, and every piece of data on
 screen arrived through a route handler that verified the ID token first.
 
-**Built with:** Gemini 3.8 Flash · Genkit · TypeSafe Jev · Cloud Run · Firestore · Firebase Auth ·
+**Built with:** Gemini 4 Hydrogen · Genkit · TypeSafe Jev · Cloud Run · Firestore · Firebase Auth ·
 Next.js 16 · TypeScript · Tailwind
 
 ---

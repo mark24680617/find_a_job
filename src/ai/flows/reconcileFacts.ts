@@ -4,11 +4,13 @@ import { ReconcileOutSchema, type ReconcileOut } from '@/ai/schemas'
 
 /**
  * The model has to hold two sets of claims side by side and decide, claim by claim, whether they
- * are the same thing said twice. It is at MEDIUM because, on the one input tested, no thinking
- * placed an unplaced fact "at Northwind" in 2 of 3 runs and MEDIUM in 0 of 2 (docs/notes/deps.md,
- * "Thinking levels per flow — evaluated 2026-09-14").
+ * are the same thing said twice. It was at MEDIUM because, on gemini-3.8-flash, no thinking placed
+ * an unplaced fact "at Northwind" in 2 of 3 runs and MEDIUM in 0 of 2. On gemini-4-hydrogen LOW
+ * still thinks, and at LOW every add was backed by its extraction on the first attempt, at less
+ * than half MEDIUM's time; the person reviews the changeset before anything is saved
+ * (docs/notes/deps.md, "Thinking levels on gemini-4-hydrogen — measured 2026-12-07").
  */
-const THINKING_LEVEL: ThinkingLevel = 'MEDIUM'
+const THINKING_LEVEL: ThinkingLevel = 'LOW'
 
 /**
  * What the schema cannot see — the same two relationships clarifyDraft checks, for the same two

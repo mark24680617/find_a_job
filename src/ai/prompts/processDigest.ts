@@ -1,9 +1,13 @@
 import type { Part } from '@/ai/genkit'
+import { inlineField, nameField, untrustedBlock } from '@/ai/prompts/untrusted'
 
 /**
  * The digest prompt: one write-up in, takeaways, reported questions and verbatim quotes out.
  * The quote rule is stated here and enforced in code afterwards (`verifyQuotes`); the prompt
- * is what makes the model try, the check is what makes the product honest.
+ * is what makes the model try, the check is what makes the product honest. The write-up sits in
+ * a block of its own (`untrustedBlock`, §7.3 of the workflow-fixes spec), which changes nothing in
+ * it but a forged tag, and `verifyQuotes` checks each quote against the write-up itself. The
+ * company and the title, on the line before it, are printed quoted (`nameField`, `inlineField`).
  */
 export const DIGEST_SYSTEM = `You digest one public write-up about interviewing at a company. Output:
 - takeaways: 2 to 5 one-sentence points a candidate should know from this write-up.
@@ -29,8 +33,8 @@ export function buildProcessDigestPrompt(input: ProcessDigestPromptInput): { sys
   return {
     system: DIGEST_SYSTEM,
     parts: [
-      { text: `Company: ${input.company}\nWrite-up title: ${input.title}` },
-      { text: `The write-up:\n${input.text}` },
+      { text: `Company: ${nameField(input.company)}\nWrite-up title: ${inlineField(input.title)}` },
+      { text: `The write-up:\n${untrustedBlock('write_up', input.text)}` },
     ],
   }
 }

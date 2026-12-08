@@ -32,12 +32,12 @@ describe('runFeedbackDistill', () => {
     await expect(runFeedbackDistill(input, generate)).resolves.toEqual(out)
   })
 
-  it('thinks at LOW and binds the schema', async () => {
+  it('thinks at MEDIUM and binds the schema', async () => {
     const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: out }))
     await runFeedbackDistill(input, generate)
 
     const req = sent(generate)
-    expect(req.config).toEqual({ thinkingConfig: { thinkingLevel: 'LOW' } })
+    expect(req.config).toEqual({ thinkingConfig: { thinkingLevel: 'MEDIUM' } })
     expect(req.output).toEqual({ schema: FeedbackDistillOutSchema })
     expect(req.system).toContain('Compare the AI draft with the human')
   })

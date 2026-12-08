@@ -1,5 +1,6 @@
 import type { ProfileIngestOut } from '@/ai/schemas'
 import { LETTERHEAD_FIELD_MAX } from '@/lib/letter/letterhead'
+import { normalizeWs } from '@/lib/research/quotes'
 import type { Fact, Profile, ProfileContact } from '@/lib/types'
 
 /**
@@ -62,15 +63,63 @@ function mergeStandardAnswers(
 /**
  * Folds a *story* — a few sentences the candidate typed about one answer — into the profile.
  *
- * Facts and standardAnswers behave exactly as they do for a resume, so mergeIngest does that
- * work. The one difference is gaps, and it is the reason this exists: mergeIngest replaces
+ * Facts behave exactly as they do for a resume, so mergeIngest does that work. The first
+ * difference is gaps, and it is the reason this exists: mergeIngest replaces
  * them, because a gaps list read off a whole resume genuinely supersedes the last one. A story
  * about a single project is not a whole resume — read on its own it is a profile missing
  * almost everything, and letting its gaps replace the real list would delete what the resume
  * actually established was missing. So the stored gaps stand, untouched.
+ *
+ * The second is standardAnswers: a story fills only an answer that is missing, UNKNOWN or
+ * blank. An answer the person has is never replaced by a story.
  */
 export function mergeStory(existing: Profile, out: ProfileIngestOut): Profile {
-  return { ...mergeIngest(existing, out), gaps: existing.gaps }
+  return {
+    ...mergeIngest(existing, out),
+    standardAnswers: fillBlankStandardAnswers(existing.standardAnswers, out.standardAnswers),
+    gaps: existing.gaps,
+  }
+}
+
+/**
+ * The facts of a story ingest whose sourceSnippet the story itself contains, whitespace
+ * normalised on both sides and verbatim otherwise. A blank snippet cites nothing, so it is
+ * dropped too. The contact block is held to the same rule, value by value, and a value the
+ * story does not state is blanked, so the merge has nothing to fill from it (spec §2,
+ * decision 4). Everything else passes through.
+ */
+export function keepStoryFacts(out: ProfileIngestOut, story: string): { kept: ProfileIngestOut; dropped: number } {
+  const haystack = normalizeWs(story)
+  const facts = out.facts.filter((fact) => {
+    const snippet = normalizeWs(fact.sourceSnippet)
+    return snippet !== '' && haystack.includes(snippet)
+  })
+  return { kept: { ...out, facts, contact: storyContact(out.contact, haystack) }, dropped: out.facts.length - facts.length }
+}
+
+function storyContact(contact: ProfileContact, haystack: string): ProfileContact {
+  const stated = (value: string): string => {
+    const needle = normalizeWs(value)
+    return needle !== '' && haystack.includes(needle) ? value : ''
+  }
+  return { name: stated(contact.name), email: stated(contact.email), phone: stated(contact.phone), location: stated(contact.location) }
+}
+
+/** mergeStandardAnswers for a story: an answer is written only where the profile has none. */
+function fillBlankStandardAnswers(
+  existing: Record<string, string>,
+  incoming: Record<string, string>,
+): Record<string, string> {
+  const merged = { ...existing }
+  for (const [key, value] of Object.entries(incoming)) {
+    // A bare record from the model, as in mergeStandardAnswers.
+    if (typeof value !== 'string') continue
+    const stored = merged[key]
+    if (stored === undefined || ((stored === 'UNKNOWN' || stored.trim() === '') && value !== 'UNKNOWN')) {
+      merged[key] = value
+    }
+  }
+  return merged
 }
 
 /** The four fields, all blank — a profile that has been asked nothing about its letterhead. */

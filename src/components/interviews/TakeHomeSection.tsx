@@ -209,9 +209,12 @@ export function TakeHomeSection({ appId, round, company, brief, lock, setLock, o
       {guide && (
         <div className="mt-3 grid gap-10">
           <div className="text-sm text-ink-3">
+            {/* As on the process map: a lost web search can still leave reports to rest on. */}
             {!guide.grounded && (
               <p className="mb-1 max-w-[62ch] text-ink-2">
-                The web could not be reached — this is drawn from the brief alone.
+                {guide.sources.length > 0
+                  ? 'The web could not be reached — this rests on the brief and the reports listed below.'
+                  : 'The web could not be reached — this is drawn from the brief alone.'}
               </p>
             )}
             {/*

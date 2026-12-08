@@ -61,6 +61,27 @@ describe('runLetterheadFill — what it keeps', () => {
     expect(filled).toStrictEqual({ recipient: 'Dana Wu' })
   })
 
+  it('matches a quote the model copied with the escape the prompt put on a tag-like "<"', async () => {
+    const generate = vi.fn().mockResolvedValue({
+      output: { ...none, recipient: { text: 'Dana Wu', quote: 'Send it to &lt;WriteUp> Dana Wu' } },
+    })
+    const filled = await runLetterheadFill({ ...input, jdText: `${jdText}\nSend it to <WriteUp> Dana Wu.` }, generate)
+    expect(filled).toStrictEqual({ recipient: 'Dana Wu' })
+  })
+
+  it('stores a value copied with that escape as the posting wrote it', async () => {
+    const generate = vi.fn().mockResolvedValue({
+      output: { ...none, recipientTitle: { text: 'Lead, &lt;WriteUp> Team', quote: 'Lead, &lt;WriteUp> Team' } },
+    })
+    const filled = await runLetterheadFill({ ...input, jdText: `${jdText}\nAsk the Lead, <WriteUp> Team.` }, generate)
+    expect(filled).toStrictEqual({ recipientTitle: 'Lead, <WriteUp> Team' })
+    // A quote found as the model wrote it leaves the value as it is.
+    generate.mockResolvedValue({ output: { ...none, recipientTitle: { text: 'Lead, &lt; Team', quote: 'Lead, &lt; Team' } } })
+    expect(await runLetterheadFill({ ...input, jdText: `${jdText}\nAsk the Lead, &lt; Team.` }, generate)).toStrictEqual({
+      recipientTitle: 'Lead, &lt; Team',
+    })
+  })
+
   it('thinks at LOW, with no temperature', async () => {
     const generate = vi.fn().mockResolvedValue({ output: none })
     await runLetterheadFill(input, generate)

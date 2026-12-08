@@ -13,6 +13,9 @@ tsconfig.tsbuildinfo
 # `tests` fails `next build`'s type-check. Leave them in tsconfig so local `tsc` still checks them.
 tests
 scripts
+# The eval harness's README, baselines and local runs (model outputs, judging keys, logs; git-ignored
+# under evals/out/): dev-only, and the runs never leave this machine.
+evals
 docs
 .superpowers
 .impeccable.md

@@ -4,6 +4,7 @@ import {
   type InterviewInterpretPromptInput,
 } from '@/ai/prompts/interviewInterpret'
 import { InterviewInterpretOutSchema, type InterviewInterpretOut } from '@/ai/schemas'
+import { checkedDatetime, DATE_ASK } from '@/lib/rounds'
 
 /**
  * Reading a notice is a local read of one short document — which round this is, when, who is
@@ -21,8 +22,14 @@ export async function runInterviewInterpret(
   generate?: GenerateCall,
 ): Promise<InterviewInterpretOut> {
   const { system, parts } = buildInterviewInterpretPrompt(input)
-  return generateStructured(
+  const out = await generateStructured(
     { parts, system, schema: InterviewInterpretOutSchema, thinkingLevel: THINKING_LEVEL },
     generate,
   )
+  const datetime = checkedDatetime(out.datetime, input.noticeText, input.today)
+  if (datetime === out.datetime) return out
+  const askHuman = out.askHuman.some((a) => a.question === DATE_ASK.question)
+    ? out.askHuman
+    : [...out.askHuman, DATE_ASK]
+  return { ...out, datetime: null, askHuman }
 }

@@ -39,6 +39,10 @@ describe('planQueries', () => {
   it('strips quotes inside a company name rather than breaking the phrase', () => {
     expect(planQueries('Say "Hi" Inc', 'PM', 'product', 2026)[0].query).toBe('"Say Hi Inc" "PM" interview process')
   })
+  it('cuts a name the posting stretched to one line of 120 characters, as the prompts print it', () => {
+    const company = `Marram\nSystems ${'x'.repeat(200)}`
+    expect(planQueries(company, 'PM', 'product', 2026)[0].query).toBe(`"Marram Systems ${'x'.repeat(105)}" "PM" interview process`)
+  })
 })
 
 describe('planTakeHomeQueries', () => {

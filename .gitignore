@@ -60,3 +60,6 @@ docs/
 
 # Serena (per-developer language-server config, created on project activation)
 .serena/
+
+# Eval run outputs and blind judging exports (they hold model outputs)
+/evals/out/

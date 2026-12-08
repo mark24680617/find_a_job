@@ -207,14 +207,16 @@ describe('POST /api/applications/[id]/interviews — the happy path', () => {
     )
   })
 
-  it('sends the notice to the interpret flow and the round type to the brief', async () => {
-    await post()
-    expect(runInterviewInterpret).toHaveBeenCalledWith({ noticeText: NOTICE })
-    expect(runPrepBrief).toHaveBeenCalledWith({
-      roundType: 'recruiter-screen',
-      parsed: application().parsed,
-      facts: FACTS,
-    })
+  it('sends the notice and today’s UTC date to the interpret flow, and the round type to the brief', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-09-14T23:30:00-07:00')) // already the 15th in UTC
+    try {
+      await post()
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(runInterviewInterpret).toHaveBeenCalledWith({ noticeText: NOTICE, today: '2026-09-15' })
+    expect(runPrepBrief).toHaveBeenCalledWith({ roundType: 'recruiter-screen', parsed: application().parsed, facts: FACTS })
   })
 
   it('stores the notice as it arrived, with the type, time, people and open questions', async () => {

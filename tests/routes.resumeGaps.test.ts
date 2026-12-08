@@ -63,7 +63,7 @@ vi.mock('@/lib/resume/meter', async (importOriginal) => ({
 // nothing real depending on what Task A4 measured.
 vi.mock('@/ai/jev', () => ({ askNouls, JevError, JEV_MAX_QUESTIONS: 2, JEV_MODEL: 'jev-1.13.0' }))
 // `JUDGE_FALLBACK_MODEL` is what C8's `askWithFallback` stamps on a fallback answer (R50).
-vi.mock('@/ai/flows/judgeFallback', () => ({ judgeWithGemini, JUDGE_FALLBACK_MODEL: 'gemini-3.8-flash' }))
+vi.mock('@/ai/flows/judgeFallback', () => ({ judgeWithGemini, JUDGE_FALLBACK_MODEL: 'gemini-4-hydrogen' }))
 // R6's gate, opened: C8's `jevEnabled()` reads this and the stubbed key (amended 2026-09-24, R50).
 vi.mock('@/lib/resume/cuts', () => ({ CUTS_MEASURED: true }))
 // `bulletNouls` and `BULLET_NOUL_IDS` are imported by `@/lib/resume/judge` for `judgeBullets`,
@@ -381,7 +381,7 @@ describe('POST …/resumes/[id]/gaps — which judge answered', () => {
       questionId: 's1',
       noul: null,
       verdict: 'pass',
-      model: 'gemini-3.8-flash',
+      model: 'gemini-4-hydrogen',
       judge: 'gemini',
     })
   })

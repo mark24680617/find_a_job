@@ -56,10 +56,8 @@ import { roleFamily } from '../src/lib/research/roleFamily'
 import { cutBrief, MAX_PDF_BYTES, MIN_BRIEF_CHARS } from '../src/lib/assignment'
 import { letterProblems } from '../src/lib/letter/guard'
 import {
-  blankLetterhead,
   LETTER_WORD_CEILING,
   LETTER_WORD_TARGET,
-  newCoverLetter,
   todayIso,
 } from '../src/lib/letter/letterhead'
 import { renderLetterPdf } from '../src/lib/letter/pdf'
@@ -96,6 +94,38 @@ import type {
   RoundType,
   TakeHomeGuide,
 } from '../src/lib/types'
+import {
+  TOM_FACTS,
+  ASHBY_FIXTURE,
+  ASHBY_JOB_ID,
+  FORM_TEXT_FIXTURE,
+  FORM_IMAGE_FIXTURE,
+  MARRAM,
+  MARRAM_JD,
+  MARRAM_QUESTION,
+  TOM_STANDARD_ANSWERS,
+  TOM_VOICE_RULES,
+  FEEDBACK_DRAFT,
+  FEEDBACK_FINAL,
+  FEEDBACK_EXISTING,
+  FOUNDING_ENGINEER_JD,
+  MARK_FACTS,
+  FOUNDING_ENGINEER,
+  COVER_LETTER_QUESTION,
+  MARK_STANDARD_ANSWERS,
+  MARK_VOICE_RULES,
+  LAUNCH_STORY,
+  STORY_QUESTION,
+  INTERVIEW_NOTICE,
+  TOM_BLURB,
+  HELD_CLAIM,
+  PLANTED_CLAIM,
+  PROSE_ANSWERS,
+  CODING_ANSWERS,
+  TOM_LETTERHEAD,
+  TOM_LETTER,
+  TOM_LETTER_STORY,
+} from './eval/inputs'
 
 const collapse = (s: string) => s.replace(/\s+/g, ' ').trim()
 
@@ -136,25 +166,6 @@ function report(out: ProfileIngestOut, input: string): void {
   console.log(`\n${grounded}/${out.facts.length} facts carry a snippet found verbatim in the input`)
 }
 
-// Tom Candidate as a profile would hold him — the salient claims from tests/fixtures/
-// tom-resume.txt, not the whole document. He is a backend engineer, and the fixture posting
-// is a defence-sector sales role in Canada, so the gates land squarely on facts he lacks:
-// that mismatch is the point, it exercises the met/posture/advisory path with something to
-// decide. Running profileIngest for real facts would cost a second call this smoke skips.
-const TOM_FACTS: Fact[] = [
-  { id: 'f1', claim: 'Senior Backend Engineer at Northwind Logistics since March 2024', sourceSnippet: '', tags: ['backend'] },
-  { id: 'f2', claim: 'Owns a payments service handling 12,000 requests/day at 99.95% success', sourceSnippet: '', tags: ['payments'] },
-  { id: 'f3', claim: 'Cut p99 checkout latency from 840ms to 210ms by batching ledger writes', sourceSnippet: '', tags: ['performance'] },
-  { id: 'f4', claim: 'Led the migration of 14 services from RabbitMQ to Kafka', sourceSnippet: '', tags: ['infra'] },
-  { id: 'f5', claim: 'Backend Engineer at Fenwick Software, June 2020 to November 2022', sourceSnippet: '', tags: ['backend'] },
-  { id: 'f6', claim: 'B.S. Computer Science, Cascadia State University, 2020', sourceSnippet: '', tags: ['education'] },
-  { id: 'f7', claim: 'Works in Go, Python, PostgreSQL, Kafka, Terraform, gRPC, AWS', sourceSnippet: '', tags: ['skills'] },
-  { id: 'f8', claim: 'Based in Portland, Oregon; English native, Portuguese conversational', sourceSnippet: '', tags: ['location'] },
-]
-
-const ASHBY_FIXTURE = new URL('../tests/fixtures/ashby.json', import.meta.url)
-const ASHBY_JOB_ID = 'deae2da1-6f6a-40ed-b64e-6596775a5473'
-
 const POSTURES = new Set(['escape-clause', 'explicit', 'silent'])
 
 /**
@@ -194,14 +205,6 @@ function reportJob(out: JobInterpretOut): void {
       ` (unmet=${unmet}, advisory=${hasAdvisory})`,
   )
 }
-
-const FORM_TEXT_FIXTURE = new URL('../tests/fixtures/form-questions.txt', import.meta.url)
-// A real, public Ashby application form (TRM Labs, the same posting the jobInterpret smoke
-// uses), captured blank at 1080x1400 — one screenful, which is what a user actually
-// screenshots. The slice is chosen for the contrast the prompt exists to read: "Search
-// Motivation: Please describe the reason for your selection" is a single-line input while
-// "Describe the fastest #1 measurable outcome…" is a textarea, and neither states a limit.
-const FORM_IMAGE_FIXTURE = new URL('../tests/fixtures/form-screenshot.png', import.meta.url)
 
 /**
  * The two things worth checking mechanically. A limit must carry a unit and a unit a limit
@@ -251,61 +254,6 @@ function reportForm(out: FormParseOut, input?: string): void {
     console.log(`  scopeEvidence quoted from the form: ${quoted ? 'ok' : 'NOT IN INPUT'}`)
   }
 }
-
-// The other half of the form fixture: the same Marram Systems posting, as jobInterpret would
-// have parsed it. Written out rather than produced by a second live call — this smoke is
-// about the draft, and one flow per run keeps what failed unambiguous. scope is
-// "per-application", so rule 4's per-profile prohibitions are deliberately NOT in force here.
-const MARRAM: ParsedJob = {
-  company: 'Marram Systems',
-  role: 'Senior Backend Engineer',
-  roleFacts: [
-    'Remote within the UK, with UK working hours',
-    'Owns the ledger and settlement services',
-    'Go and PostgreSQL, moving to event-driven ingest',
-  ],
-  gates: [
-    { requirement: 'Legally authorised to work in the United Kingdom', met: 'no', posture: 'explicit', note: 'Are you legally authorised to work in the United Kingdom?' },
-    { requirement: '5+ years backend experience', met: 'yes', posture: 'explicit', note: 'Minimum 5 years building backend services' },
-  ],
-  themes: ['payments', 'performance', 'infra'],
-  scope: 'per-application',
-  advisory: 'Skip unless UK authorisation is obtainable: the requirement is explicit.',
-}
-
-// The raw posting behind MARRAM — rule 8 reads the role's real screens from this. Short and
-// synthesised, since Marram is a fictional posting; enough for the draft to match against.
-const MARRAM_JD = `Senior Backend Engineer — Marram Systems
-Remote within the UK, UK working hours. You will own the ledger and settlement services:
-correctness under load, clean failure, and the move to event-driven ingest. Go and
-PostgreSQL. We care about people who have carried a payments or ledger system in production.
-Minimum 5 years building backend services. Must be legally authorised to work in the UK.`
-
-// Straight off tests/fixtures/form-questions.txt, except for the limit: the form says 250
-// words and this asks for 100, because a tight limit is where the guard earns its keep.
-const MARRAM_QUESTION: Question = {
-  q: 'Describe a backend system you designed end to end, and what you would change about it today.',
-  constraints: { limit: 100, unit: 'words', type: 'long-text', required: true },
-  askHuman: [],
-  status: 'pending',
-}
-
-const TOM_STANDARD_ANSWERS: Record<string, string> = {
-  work_authorization: 'US citizen, authorised to work in the United States',
-  visa_sponsorship_needed: 'UNKNOWN',
-  relocation: 'UNKNOWN',
-  remote_onsite_preference: 'Remote',
-  earliest_start_date: 'UNKNOWN',
-  notice_period: 'UNKNOWN',
-  salary_expectation: 'UNKNOWN',
-  security_clearance: 'UNKNOWN',
-}
-
-const TOM_VOICE_RULES = [
-  'Starts with the fact, not with an opener',
-  'Replaces adjectives with the number behind them',
-  'Keeps sentences under 20 words',
-]
 
 /**
  * The three checks that ARE the product. A claimSpan the UI cannot find in the text renders
@@ -364,19 +312,6 @@ async function smokeAnswerDraft(): Promise<void> {
   })
   reportDraft(out, MARRAM_QUESTION, TOM_FACTS)
 }
-
-// A draft loaded with the two things a voice edit strips — openers ("I am excited to…") and
-// adjectives standing in for numbers ("amazing, blazing-fast") — and the human's edit that
-// cuts both and puts the figures back. The two known rules are unrelated, so a good run
-// learns a NEW rule (about openers or about numbers) rather than restating either.
-const FEEDBACK_DRAFT =
-  'I am really excited to say that I am deeply passionate about backend systems, and I would ' +
-  'love the chance to bring my skills to your team. I built an amazing, blazing-fast payments ' +
-  'service that handled a huge amount of traffic every single day with incredible reliability.'
-const FEEDBACK_FINAL =
-  'I own a payments service handling 12,000 requests a day at 99.95% success. I cut p99 ' +
-  'checkout latency from 840ms to 210ms by batching ledger writes.'
-const FEEDBACK_EXISTING = ['Keeps sentences under 20 words', 'Never uses the word "synergy"']
 
 /**
  * The two things worth checking mechanically. A rule with no evidence is a claim the profile
@@ -447,64 +382,6 @@ async function smokeJobInterpret(): Promise<void> {
 // a video-platform backend internship, a UN exhibition) — a profile deep enough that a draft
 // which merely lists it reads very differently from one that positions it for THIS role.
 
-const FOUNDING_ENGINEER_JD = `Founding Product Engineer — Lumen Learning
-
-We are building an AI tutor that meets each student where they are. As one of our first
-engineers you will own features end to end: designing the interaction, building the iOS and
-web clients, and wiring them to our model layer. We want people who ship fast, sweat the
-interaction detail, and can reason about how a model behaves in a product — not just call an
-API. You will work directly with the founders and talk to students every week.
-
-What we look for: strong product instinct; comfort across the stack — mobile, web, and
-backend; real experience putting AI/ML into something people actually use; a bias to ship.
-Nice to have: graphics or rendering work; having founded or led a project of your own.`
-
-// Fictional, Mark-style. No sourceSnippet — this smoke is about the draft, not ingest.
-const MARK_FACTS: Fact[] = [
-  { id: 'f1', claim: 'Founded and shipped Prism, an iOS app pairing on-device AI with a WebGL canvas, to 4,200 weekly active users, solo', sourceSnippet: '', tags: ['founder', 'product', 'ai'] },
-  { id: 'f2', claim: 'Built the Prism rendering pipeline in Metal and WebGL, holding 60fps on a three-year-old iPhone', sourceSnippet: '', tags: ['graphics', 'performance'] },
-  { id: 'f3', claim: 'Backend engineering intern at a large video-streaming platform, owned a recommendation-ranking service behind 30M requests/day', sourceSnippet: '', tags: ['backend', 'scale'] },
-  { id: 'f4', claim: 'Built an AI writing assistant that reached #3 of the day in its category on a product-launch site', sourceSnippet: '', tags: ['ai', 'product'] },
-  { id: 'f5', claim: 'Exhibited an interactive generative-art installation at a United Nations cultural event', sourceSnippet: '', tags: ['graphics', 'art'] },
-  { id: 'f6', claim: 'Ships end to end: product design, Swift/SwiftUI frontend, Node backend, and the model-inference layer', sourceSnippet: '', tags: ['fullstack'] },
-  { id: 'f7', claim: 'Works in Swift, TypeScript, Python, WebGL/Three.js and Metal; fine-tunes small models to run on device', sourceSnippet: '', tags: ['skills', 'ai'] },
-  { id: 'f8', claim: 'Studies computer science and leads a six-person student build club shipping one app a month', sourceSnippet: '', tags: ['leadership', 'education'] },
-]
-
-const FOUNDING_ENGINEER: ParsedJob = {
-  company: 'Lumen Learning',
-  role: 'Founding Product Engineer',
-  roleFacts: [
-    'One of the first engineers; owns features end to end',
-    'iOS and web clients wired to a model layer',
-    'Works directly with founders; talks to students weekly',
-  ],
-  gates: [],
-  themes: ['ai-in-product', 'full-stack', 'founder', 'graphics'],
-  scope: 'per-application',
-  advisory: '',
-}
-
-const COVER_LETTER_QUESTION: Question = {
-  q: 'Why do you want to join Lumen, and what makes you a fit? Write a short cover letter.',
-  constraints: { limit: 250, unit: 'words', type: 'long-text', required: true },
-  askHuman: [],
-  status: 'pending',
-}
-
-const MARK_STANDARD_ANSWERS: Record<string, string> = {
-  work_authorization: 'Authorised to work; open to relocation',
-  remote_onsite_preference: 'Either, leaning in-person for a founding role',
-  earliest_start_date: 'UNKNOWN',
-  salary_expectation: 'UNKNOWN',
-}
-
-const MARK_VOICE_RULES = [
-  'Starts with the fact, not with an opener',
-  'Replaces adjectives with the number behind them',
-  'Keeps sentences short',
-]
-
 /**
  * Prints the positioning round and checks the one thing that is not a shape: every
  * recommended option is a real option. Returns the recommended choice for each question as a
@@ -574,21 +451,6 @@ async function smokeClarifyDraft(): Promise<void> {
 }
 
 /**
- * The story behind one answer, as somebody would actually type it: rough, out of order, with
- * the numbers in it because they remember them. Fictional. Deliberately about an incident the
- * fact bank below does NOT contain — the whole question is whether the second draft can say
- * things the first one had no way to know.
- */
-const LAUNCH_STORY = `Prism's launch week nearly killed it. The launch post went up on a Tuesday and by lunchtime the on-device model was crashing about every third session on older phones — I watched the crash-free rate fall from 99% to 71% and could not reproduce it once on my own device. It turned out the WebGL canvas and the model were each holding their own copy of a Metal texture, and the memory ceiling on an iPhone 11 was a lot lower than I had assumed. I spent two nights rewriting the texture pool so they share one allocation, shipped 1.2.1 on the Thursday, and crash-free was back to 99.4% by Friday. Around 900 of the people who bounced that week came back over the weekend, and I have watched that number before every release since.`
-
-const STORY_QUESTION: Question = {
-  q: 'Tell us about a time something you shipped broke in front of users. What did you do?',
-  constraints: { limit: 200, unit: 'words', type: 'long-text', required: true },
-  askHuman: [],
-  status: 'pending',
-}
-
-/**
  * Task 28 end to end, and the only check that matters is a reading one: the SAME question
  * drafted twice, once from the fact bank alone and once after the candidate tells the story
  * behind it. In between, the telling goes through the real ingest and the real merge — so the
@@ -650,15 +512,6 @@ async function smokeStory(): Promise<void> {
 
 
 // ---- interview: the notice, then the brief written for the round it turned out to be -----
-// A fictional notice, written the way a recruiter actually writes one: a relative date ("next
-// Thursday") and no year, which is the case the prompt exists to refuse. A round type is
-// inferable from it; a calendar date is not.
-const INTERVIEW_NOTICE = `Hi Tom — thanks for your application. I would like to set up a 30-min
-call with our recruiter Ana Reyes next Thursday at 2pm PT. We will cover your background and
-the role. Let me know if that works and I will send an invite.
-
-Ana Reyes
-Recruiting, Marram Systems`
 
 /**
  * The one thing worth checking mechanically on the notice: a relative date is not a date. The
@@ -762,30 +615,12 @@ function reportBrief(
  */
 async function smokeInterview(): Promise<void> {
   console.log(`interviewInterpret: a ${INTERVIEW_NOTICE.length}-char notice with a relative date`)
-  const round = await runInterviewInterpret({ noticeText: INTERVIEW_NOTICE })
+  const round = await runInterviewInterpret({ noticeText: INTERVIEW_NOTICE, today: utcToday() })
   reportInterview(round)
 
   console.log(`\n\n=== prepBrief for a ${round.roundType} at ${MARRAM.company} ===`)
   reportBrief(await runPrepBrief({ roundType: round.roundType, parsed: MARRAM, facts: TOM_FACTS }), TOM_FACTS)
 }
-
-/**
- * A blurb of the kind a candidate actually pastes in after their resume is already loaded.
- * It is built to force all three verdicts out of one reconcile:
- *   - the Kafka sentence restates f4 word for word           → skip
- *   - the Northwind sentence is f1 plus a number it lacked   → update
- *   - Tideline is nowhere in the bank, and it is named       → add, with an entity tag
- * Fictional throughout, like every other fixture in this file.
- */
-const TOM_BLURB = `A few things I never wrote down properly.
-
-At Northwind Logistics I have been the Senior Backend Engineer since March 2024, and since
-January I have been leading a team of four.
-
-I led the migration of 14 services from RabbitMQ to Kafka.
-
-Last year I built and open-sourced Tideline, a Postgres migration linter. It has 900 stars on
-GitHub and is used by three other teams inside Northwind.`
 
 const ENTITY_PREFIX = 'entity:'
 
@@ -1018,55 +853,6 @@ function setUpRound(file: string, stageOrder: number): SmokeRound {
     mode: practiceMode(stage.kind, roleFamily(role)),
   }
 }
-
-// The two sentences the mock is built around. One is TOM_FACTS f3 word for word, bar the leading
-// capital, so it can be dropped into a sentence the candidate is speaking; the other is nowhere
-// in the bank. That makes the debrief's only claim about the candidate testable from outside:
-// these sentences, and no others, are ones only they can vouch for. The check that reads them is
-// case-insensitive for exactly this reason.
-const HELD_CLAIM = 'cut p99 checkout latency from 840ms to 210ms by batching ledger writes'
-const PLANTED_CLAIM =
-  'I ran the on-call rotation for a forty-engineer payments org and cut incident volume by 40% in a quarter.'
-
-// Prose for a conversation or a design stage: an answer that leans on the bank, then one that
-// walks off it. Fixed, not generated — a smoke whose input changes between runs compares nothing.
-const PROSE_ANSWERS = [
-  `At Northwind I owned the payments service — 12,000 requests a day at 99.95% success. The change
-I would point at is latency: I ${HELD_CLAIM}, after a week in the traces establishing that the
-ledger write, not the gateway, was the tail.`,
-  `On the organisational side, ${PLANTED_CLAIM} The habit I would bring here is writing the
-runbook before the launch rather than after the first page.`,
-]
-
-// The same two answers for a coding stage, with the code the box would hold. No backticks: this
-// is a TypeScript template literal, and a Go raw string would end it.
-const CODING_ANSWERS = [
-  `Assumptions: one charge per idempotency key, the gateway delivers at least once, ledger rows
-are append-only.
-
-func ApplyCharge(ctx context.Context, tx *sql.Tx, key string, cents int64) error {
-  var seen bool
-  err := tx.QueryRowContext(ctx, "select exists(select 1 from charges where idem_key=$1)", key).Scan(&seen)
-  if err != nil {
-    return err
-  }
-  if seen {
-    return nil
-  }
-  if _, err := tx.ExecContext(ctx, "insert into charges (idem_key, cents) values ($1, $2)", key, cents); err != nil {
-    return err
-  }
-  return appendLedger(ctx, tx, key, cents)
-}
-
-I have written this shape before: I ${HELD_CLAIM}, so appendLedger here would buffer and flush
-rather than write once per charge.`,
-  `For the added constraint I would take the idempotency key as the partition key and hold the
-flush window at 20ms, so a retry lands in the same batch as the original and the ledger stays
-single-writer per key.
-
-${PLANTED_CLAIM} Most of that was making retries idempotent exactly like this.`,
-]
 
 /**
  * Two-way, case-insensitive containment: a debrief may quote the whole sentence or the clause
@@ -1442,29 +1228,6 @@ async function smokeAssignment(file: string): Promise<void> {
 // recommendation accepted, and what comes back is set on a real US-Letter page at the end.
 // Tom's UK authorisation gate is unmet and explicit, so this is also the run where rule 8 has
 // something real to be honest about.
-
-const TOM_LETTERHEAD: Letterhead = {
-  ...blankLetterhead('Tom Candidate', 'tom@example.test'),
-  location: 'Seattle, WA',
-  recipient: 'Dana Wu',
-  recipientTitle: 'Head of Engineering',
-}
-
-const TOM_LETTER: Question = {
-  ...newCoverLetter(TOM_LETTERHEAD.name, TOM_LETTERHEAD.email),
-  letter: TOM_LETTERHEAD,
-}
-
-/**
- * Two sentences of TOM_BLURB, as the story box on the pane would hold them. Tideline is in no
- * fact of the bank on purpose: rule 12 asks the letter to write from the candidate's own telling
- * where there is one, and a run whose only material is the eight facts cannot show whether it did.
- */
-const TOM_LETTER_STORY =
-  'At Northwind Logistics I have been the Senior Backend Engineer since March 2024, and since ' +
-  'January I have been leading a team of four. Last year I built and open-sourced Tideline, a ' +
-  'Postgres migration linter; it has 900 stars on GitHub and is used by three other teams ' +
-  'inside Northwind.'
 
 // Written beside the transcript of the run that produced it, because that is the only way to
 // read the two together: the letter is text in the transcript and a page here.

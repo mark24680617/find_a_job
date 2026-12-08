@@ -5,7 +5,7 @@ import {
 } from '@/ai/prompts/letterheadFill'
 import { LetterheadFillOutSchema, type LetterheadFillOut } from '@/ai/schemas'
 import { LETTERHEAD_FIELD_MAX } from '@/lib/letter/letterhead'
-import { normalizeWs, QUOTE_CAP } from '@/lib/research/quotes'
+import { inSource, normalizeWs, QUOTE_CAP, unescapeTags } from '@/lib/research/quotes'
 import type { Fact, Letterhead } from '@/lib/types'
 
 /**
@@ -44,6 +44,10 @@ const factsCorpus = (facts: Fact[]) =>
  * model was unsure how to shape, and folding it would store that uncertainty as a fact. The
  * address block is the one field the layout prints line by line, so it is the one field a newline
  * belongs in.
+ *
+ * A quote that matched only with the prompt's `&lt;` read back as `<` was copied from the escaped
+ * posting, so the value is taken with the `<` back too: the escape is the prompt's, and a letterhead
+ * printing `&lt;` prints something the posting never said.
  */
 function verified(
   fill: LetterheadFillOut[keyof LetterheadFillOut],
@@ -53,8 +57,9 @@ function verified(
   if (!fill) return null
   const quote = normalizeWs(fill.quote)
   if (quote === '' || quote.length > QUOTE_CAP) return null
-  if (!corpus.includes(quote)) return null
-  const text = fill.text.trim()
+  const found = inSource(corpus, quote)
+  if (found === null) return null
+  const text = (found === quote ? fill.text : unescapeTags(fill.text)).trim()
   if (text === '') return null
   if (!multiline && text.includes('\n')) return null
   // Cut by code point, as `readLetterhead` cuts: a slice that lands inside a surrogate pair

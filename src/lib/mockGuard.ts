@@ -1,6 +1,6 @@
 import type { MockDebriefOut, MockTurnOut } from '@/ai/schemas'
 import type { ReportedQuestion } from '@/lib/practice'
-import { normalizeWs, QUOTE_CAP } from '@/lib/research/quotes'
+import { normalizeWs, QUOTE_CAP, unescapeTags } from '@/lib/research/quotes'
 import type { Fact, MockTurn, PracticeMode } from '@/lib/types'
 
 /**
@@ -49,7 +49,10 @@ export function answeredQuestionTexts(transcript: MockTurn[]): string[] {
  * question that source reported must be in the turn as asked. Substring rather than equality:
  * an interviewer says "To start: {question}" and that is still the question, word for word.
  * Otherwise the citation goes and the question stays — it is still worth asking; a citation
- * nobody can check is the one thing the screen may not show.
+ * nobody can check is the one thing the screen may not show. The turn is also read with the
+ * prompt's `&lt;` back as `<` (`unescapeTags`): the reported question reached the model escaped.
+ * Where a reported question is in the turn only in that escaped form, the turn is shown with the
+ * `<` back, as the source wrote it: the escape is the prompt's, not something anyone said.
  *
  * A follow-up on a follow-up becomes a question. "Follow up once" is a property of the record,
  * not a request, and it is what keeps the six-question count moving.
@@ -60,11 +63,18 @@ export function guardTurn(
   previousModelTurn: MockTurn | undefined,
 ): MockTurnOut {
   const say = normalizeWs(turn.say)
+  const unescaped = unescapeTags(say)
+  const asked = [say, unescaped]
   const cited =
     turn.sourceId !== null &&
-    reported.some((r) => r.sourceId === turn.sourceId && say.includes(normalizeWs(r.text)))
+    reported.some((r) => r.sourceId === turn.sourceId && asked.some((s) => s.includes(normalizeWs(r.text))))
+  const escapedOnly = reported.some((r) => {
+    const text = normalizeWs(r.text)
+    return !say.includes(text) && unescaped.includes(text)
+  })
   return {
     ...turn,
+    say: escapedOnly ? unescapeTags(turn.say) : turn.say,
     sourceId: cited ? turn.sourceId : null,
     kind:
       turn.kind === 'follow-up' && previousModelTurn?.kind === 'follow-up' ? 'question' : turn.kind,

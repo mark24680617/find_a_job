@@ -105,10 +105,17 @@ export function ProcessSection({ app, rounds, onResearched }: Props) {
       {map && (
         <div className="mt-3 grid gap-10">
           <div className="text-sm text-ink-3">
+            {/*
+              `grounded` is false when every web search failed, not when nothing was found: the
+              community searches run either way, so a map can rest on reports while it is false.
+              Saying "drawn from the posting" then would be the false line the synthesis prompt
+              was cured of on 2026-12-07 (its spec's amendment of that date).
+            */}
             {!map.grounded && (
               <p className="mb-1 max-w-[62ch] text-ink-2">
-                The web could not be reached — this is drawn from the posting and what is usual for
-                the role.
+                {map.sources.length > 0
+                  ? 'The web could not be reached — this rests on the posting and the reports listed below.'
+                  : 'The web could not be reached — this is drawn from the posting and what is usual for the role.'}
               </p>
             )}
             <p>

@@ -56,6 +56,28 @@ describe('guardTurn', () => {
     expect(guardTurn(wrapped, reported, undefined).sourceId).toBe('s1')
   })
 
+  it('keeps a citation when the question reached the model with a tag-like "<" escaped, and it asked it so', () => {
+    const tagged: ReportedQuestion[] = [{ ...reported[0], text: 'How would you test a <WriteUp> component?' }]
+    expect(guardTurn(turn({ say: 'How would you test a &lt;WriteUp> component?' }), tagged, undefined).sourceId).toBe('s1')
+    expect(guardTurn(turn({ say: 'How would you test a &lt;ReadUp> component?' }), tagged, undefined).sourceId).toBeNull()
+  })
+
+  it('shows a reported question asked in its escaped form as the source wrote it', () => {
+    const tagged: ReportedQuestion[] = [{ ...reported[0], text: 'How would you test a <WriteUp> component?' }]
+    const asked = guardTurn(turn({ say: 'To start: How would you test a &lt;WriteUp> component?' }), tagged, undefined)
+    expect(asked).toMatchObject({ say: 'To start: How would you test a <WriteUp> component?', sourceId: 's1' })
+    // Uncited, the question still reaches the screen without the prompt's escape.
+    expect(guardTurn(turn({ say: 'How would you test a &lt;WriteUp> component?', sourceId: null }), tagged, undefined).say).toBe(
+      'How would you test a <WriteUp> component?',
+    )
+    // An escape the source itself wrote, or one no reported question accounts for, is left as the model wrote it.
+    const literal: ReportedQuestion[] = [{ ...reported[0], sourceId: 's2', text: 'What does &lt; stand for in HTML?' }]
+    expect(guardTurn(turn({ say: 'What does &lt; stand for in HTML?', sourceId: 's2' }), literal, undefined).say).toBe('What does &lt; stand for in HTML?')
+    expect(guardTurn(turn({ say: 'How would you test a &lt;ReadUp> component?' }), tagged, undefined).say).toBe(
+      'How would you test a &lt;ReadUp> component?',
+    )
+  })
+
   it('drops a citation onto a source that was never handed over', () => {
     expect(guardTurn(turn({ sourceId: 's9' }), reported, undefined).sourceId).toBeNull()
   })

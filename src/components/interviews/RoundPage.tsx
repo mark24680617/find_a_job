@@ -6,6 +6,7 @@ import { Working } from '@/components/Working'
 import { AssignmentSection } from '@/components/interviews/AssignmentSection'
 import { BriefView } from '@/components/interviews/BriefView'
 import { MockSection } from '@/components/interviews/MockSection'
+import { RoundTime } from '@/components/interviews/RoundTime'
 import { TakeHomeSection } from '@/components/interviews/TakeHomeSection'
 import { SourceList } from '@/components/process/SourceList'
 import { ApiError, apiDownload, apiFetch } from '@/lib/apiFetch'
@@ -408,16 +409,7 @@ export function RoundPage({ appId, rid }: Props) {
       <header className="mt-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
           <h1 className="font-display text-[2rem] leading-tight tracking-tight text-ink">{ROUND_LABEL[round.roundType]}</h1>
-          <p className="mt-1 text-[1.0625rem] text-ink-2">
-            {when ? (
-              <time dateTime={round.datetime} className="tnum">{takeHome ? `Due ${when}` : when}</time>
-            ) : takeHome ? (
-              'Deadline not stated'
-            ) : (
-              'Time not stated'
-            )}
-            {round.people.length > 0 && <> · with {round.people.join(', ')}</>}
-          </p>
+          <RoundTime appId={appId} round={round} onRound={setRound} />
         </div>
         {when && (
           <button type="button" className="btn btn-quiet" disabled={downloading} onClick={() => void download()}>

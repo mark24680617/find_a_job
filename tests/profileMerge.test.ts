@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   blankContact,
   differsBesideContact,
+  keepStoryFacts,
   mergeIngest,
   mergeStory,
   readContact,
@@ -139,9 +140,9 @@ describe('mergeIngest voiceRules and gaps', () => {
 })
 
 // mergeStory is mergeIngest for a different kind of input: a few sentences the candidate
-// typed about one answer, not a document describing their whole career. Everything about
-// facts and standard answers is the same — the one difference is gaps, and it is the whole
-// reason this exists.
+// typed about one answer, not a document describing their whole career. Facts are appended and
+// re-numbered the same way; standard answers only fill blanks (below); and gaps are kept, the
+// difference it was first written for.
 
 describe('mergeStory', () => {
   it('appends and re-numbers the story’s facts exactly as an ingest does', () => {
@@ -155,7 +156,7 @@ describe('mergeStory', () => {
     ])
   })
 
-  it('merges standard answers the same way, never letting UNKNOWN overwrite an answer', () => {
+  it('never lets UNKNOWN overwrite an answer, and fills a stored UNKNOWN', () => {
     const merged = mergeStory(stored, {
       ...ingested,
       standardAnswers: { work_authorization: 'UNKNOWN', notice_period: 'two weeks' },
@@ -168,7 +169,7 @@ describe('mergeStory', () => {
     expect(mergeStory(stored, ingested).voiceRules).toEqual(stored.voiceRules)
   })
 
-  it('KEEPS the existing gaps — the one thing it does differently from mergeIngest', () => {
+  it('KEEPS the existing gaps, where mergeIngest replaces them', () => {
     // A gaps list read off a whole resume says what the PROFILE is missing. Two paragraphs
     // about one job would be read as a profile missing almost everything, and letting that
     // replace the list would wipe the real one — the delta that makes this function exist.
@@ -309,5 +310,100 @@ describe('differsBesideContact', () => {
         stored,
       ),
     ).toBe(true)
+  })
+})
+
+describe('mergeStory standard answers — a story fills blanks only', () => {
+  it('never replaces an answer the person has, and fills an UNKNOWN, blank or missing one', () => {
+    const merged = mergeStory(
+      { ...stored, standardAnswers: { work_authorization: 'US citizen', notice_period: 'UNKNOWN', salary_expectation: '' } },
+      { ...ingested, standardAnswers: { work_authorization: 'Needs sponsorship', notice_period: 'two weeks', salary_expectation: '$150k', relocation: 'UNKNOWN' } },
+    )
+    expect(merged.standardAnswers).toEqual({
+      work_authorization: 'US citizen',
+      notice_period: 'two weeks',
+      salary_expectation: '$150k',
+      relocation: 'UNKNOWN',
+    })
+  })
+
+  it('never writes UNKNOWN over a stored blank or UNKNOWN', () => {
+    const merged = mergeStory(
+      { ...stored, standardAnswers: { notice_period: 'UNKNOWN', salary_expectation: '' } },
+      { ...ingested, standardAnswers: { notice_period: 'UNKNOWN', salary_expectation: 'UNKNOWN' } },
+    )
+    expect(merged.standardAnswers).toEqual({ notice_period: 'UNKNOWN', salary_expectation: '' })
+  })
+
+  it('leaves mergeIngest as it was: the resume path still takes a stated value', () => {
+    const merged = mergeIngest(stored, { ...ingested, standardAnswers: { work_authorization: 'Needs sponsorship' } })
+    expect(merged.standardAnswers.work_authorization).toBe('Needs sponsorship')
+  })
+})
+
+describe('keepStoryFacts', () => {
+  const STORY = 'The billing job double-charged 40 accounts.\nI wrote the  idempotency key that Sunday.'
+  const withSnippets = (...snippets: string[]) => ({
+    ...ingested,
+    facts: snippets.map((sourceSnippet, i) => ({ id: `f${i + 1}`, claim: `claim ${i + 1}`, sourceSnippet, tags: ['billing'] })),
+  })
+
+  it('keeps a fact whose snippet the story contains, whitespace normalised on both sides', () => {
+    const { kept, dropped } = keepStoryFacts(withSnippets('I wrote the idempotency key\nthat Sunday.'), STORY)
+    expect(kept.facts.map((f) => f.claim)).toEqual(['claim 1'])
+    expect(dropped).toBe(0)
+  })
+
+  it('drops a fact whose snippet is not in the story, and counts it', () => {
+    const { kept, dropped } = keepStoryFacts(withSnippets('I wrote the idempotency key that Sunday.', 'I led a team of twelve.'), STORY)
+    expect(kept.facts.map((f) => f.claim)).toEqual(['claim 1'])
+    expect(dropped).toBe(1)
+  })
+
+  it('drops a fact with a blank snippet', () => {
+    expect(keepStoryFacts(withSnippets('', '   '), STORY)).toMatchObject({ kept: { facts: [] }, dropped: 2 })
+  })
+
+  it('matches case and punctuation as written: a straight apostrophe is not the story’s typographic one', () => {
+    const story = 'I’d never shipped a ledger before.'
+    expect(keepStoryFacts(withSnippets("I'd never shipped a ledger before."), story).dropped).toBe(1)
+    expect(keepStoryFacts(withSnippets('i’d never shipped a ledger before.'), story).dropped).toBe(1)
+  })
+
+  it('passes the standard answers and the gaps through untouched, and a blank contact stays blank', () => {
+    const given = withSnippets('nowhere in the story')
+    expect({ ...keepStoryFacts(given, STORY).kept, facts: [] }).toEqual({ ...given, facts: [] })
+  })
+
+  const CONTACT_STORY = 'I moved to Lisbon,\n  Portugal in 2024 and still answer on +351 912 345 678.'
+  const withContact = (contact: ProfileContact) => ({ ...withSnippets(), contact })
+
+  it('keeps a contact value the story states, whitespace normalised, and blanks one it does not', () => {
+    const { kept, dropped } = keepStoryFacts(
+      withContact({ name: 'Tom Candidate', email: 'tom@example.test', phone: '+351 912 345 678', location: 'Lisbon, Portugal' }),
+      CONTACT_STORY,
+    )
+    expect(kept.contact).toEqual({ name: '', email: '', phone: '+351 912 345 678', location: 'Lisbon, Portugal' })
+    expect(dropped).toBe(0)
+  })
+
+  it('matches a contact value as written: one the model reformatted is blanked', () => {
+    const { kept } = keepStoryFacts(
+      withContact({ name: '', email: '', phone: '(503) 555-0161', location: 'Portland, OR' }),
+      'Call me on 503 555 0161; I live in Portland, Oregon.',
+    )
+    expect(kept.contact).toEqual({ name: '', email: '', phone: '', location: '' })
+  })
+
+  it('blanks a contact value that is only whitespace', () => {
+    expect(keepStoryFacts(withContact({ name: '   ', email: '', phone: '', location: '' }), CONTACT_STORY).kept.contact.name).toBe('')
+  })
+
+  it('counts facts only in dropped, however many contact values it blanks', () => {
+    const given = {
+      ...withSnippets('I wrote the idempotency key that Sunday.'),
+      contact: { name: 'Tom Candidate', email: 'tom@example.test', phone: '555 0100', location: 'Lisbon' },
+    }
+    expect(keepStoryFacts(given, STORY).dropped).toBe(0)
   })
 })

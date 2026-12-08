@@ -142,7 +142,7 @@ describe('judgeBullets', () => {
       expect(out.every((j) => j.judge === 'gemini')).toBe(true)
       expect(out.every((j) => j.noul === null)).toBe(true)
       expect(out.map((j) => j.verdict)).toEqual(['pass', 'pass', 'fail', 'pass'])
-      expect(out[0].model).toBe('gemini-3.8-flash')
+      expect(out[0].model).toBe('gemini-4-hydrogen')
     }
   })
 
@@ -313,7 +313,7 @@ describe('askWithFallback', () => {
       askNouls, fallback, jevEnabled: true, fallbackSystem: 'GAPS SYSTEM',
     })
     expect(out.judge).toBe('gemini')
-    expect(out.answers.s1).toEqual({ noul: null, verdict: 'fail', model: 'gemini-3.8-flash', judge: 'gemini' })
+    expect(out.answers.s1).toEqual({ noul: null, verdict: 'fail', model: 'gemini-4-hydrogen', judge: 'gemini' })
     expect(fallback.mock.calls[0][3]).toBe('GAPS SYSTEM')
   })
 })

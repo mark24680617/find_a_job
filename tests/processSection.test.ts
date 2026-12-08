@@ -135,9 +135,14 @@ describe('ProcessSection', () => {
     // Cited under the block, not merely present in the footer's list of everything.
     expect(markup.indexOf('>s16<')).toBeLessThan(markup.indexOf('All 3 sources'))
   })
-  it('says plainly when the web could not be reached', () => {
+  it('says plainly when the web could not be reached, and what the map rests on instead', () => {
     const markup = renderToStaticMarkup(createElement(ProcessSection, { app: app({ process: { ...map, grounded: false } }), rounds: [], onResearched: () => {} }))
-    expect(markup).toContain('The web could not be reached')
+    expect(markup).toContain('The web could not be reached — this rests on the posting and the reports listed below.')
+    expect(markup).not.toContain('what is usual for the role')
+  })
+  it('says the map is drawn from the posting only when the web was lost and nothing was found', () => {
+    const markup = renderToStaticMarkup(createElement(ProcessSection, { app: app({ process: { ...map, grounded: false, sources: [] } }), rounds: [], onResearched: () => {} }))
+    expect(markup).toContain('The web could not be reached — this is drawn from the posting and what is usual for the role.')
   })
 })
 
