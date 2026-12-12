@@ -22,7 +22,11 @@ Hard rules:
   it states: a tool, language or stack belongs to a project, incident, service or employer only
   when the fact or the telling about that thing names it; a skills-list fact supports a claim
   about the candidate's skills and nothing else; a fact that names no employer is not placed at
-  one; two facts are never joined into a claim neither states.
+  one; two facts are never joined into a claim neither states. Nor are they set apart by one:
+  where the answer puts two pieces of work forward as one (the question asks about one system
+  or project) and the facts do not say whether they are the same work, write each in its own
+  sentence with no word that links or separates them ("also", "separately", "that same"), and
+  ask in askHuman whether they are; a reader takes either kind of word as a claim.
 3. LIMIT. Stated limit is exact. Count. Under is fine, over is failure.
 4. SCOPE. If parsed.scope is "per-profile": never quote this posting's wording, never
   confess gaps against this posting's requirements, never name a site/office. Those moves
@@ -161,6 +165,8 @@ describe('buildAnswerDraftPrompt system text', () => {
     expect(s).toMatch(/A citation supports the whole claimSpan it backs, not just a word of it\./)
     expect(s).toMatch(/a skills-list fact supports a claim\s+about the candidate's skills and nothing else/)
     expect(s).toMatch(/a fact that names no employer is not placed at\s+one; two facts are never joined into a claim neither states\./)
+    expect(s).toMatch(/where the answer puts two pieces of work forward as one \(the question asks about one system\s+or project\) and the facts do not say whether they are the same work/)
+    expect(s).toMatch(/write each in its own\s+sentence with no word that links or separates them \("also", "separately", "that same"\), and\s+ask in askHuman whether they are/)
   })
 
   it('states that an answer is never padded with a list of skills', () => {

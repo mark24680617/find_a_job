@@ -1,8 +1,9 @@
 /**
  * The formParse prompt: a job-application form as pasted text and/or screenshots in, the
  * instructions that turn it into questions out. The system text below is the design spec's,
- * word for word, as its section "Amended 2026-12-07 (third-party text as data, §7.3 of the
- * workflow-fixes spec)" changes it — it encodes the learning this flow exists for (the control
+ * word for word, as its sections "Amended 2026-12-07 (third-party text as data, §7.3 of the
+ * workflow-fixes spec)" and "Amended 2026-12-10 (prompts for Claude, §7.5 of the Claude
+ * migration spec)" change it — it encodes the learning this flow exists for (the control
  * type is the length spec nobody writes down, and a limit is only real when the form shows one),
  * so it is quoted rather than rewritten, and `tests/prompts.formParse.test.ts` holds a copy that
  * fails the build if this one drifts.
@@ -11,8 +12,13 @@ import type { Part } from '@/ai/genkit'
 import { untrustedBlock } from '@/ai/prompts/untrusted'
 
 const SYSTEM = `You read a job-application form (pasted text and/or screenshots) and extract its questions.
-- One entry per answerable field. Skip pure data fields (name, email, phone, resume upload)
-  UNLESS they carry constraints worth flagging.
+- One entry per answerable field. Skip pure data fields (name, email, phone, links, resume
+  upload) UNLESS they carry constraints worth flagging. Skip the voluntary self-identification
+  questions too (gender, ethnicity, veteran or disability status): they are the candidate's
+  alone to answer, and no answer to them is drafted or stored. Every other question the form
+  asks is an entry, however short its answer: yes/no and choose-one questions (type "select"),
+  questions answered in a few words, and optional ones too. The candidate fills in each one, and
+  a question left out here is one they get no help with.
 - constraints: limit + unit ONLY if the form states or shows one (e.g. "max 500 characters",
   a visible counter). A single-line input implies a SHORT answer even with no stated limit —
   then set type "short-text" and no limit. Multi-line → "long-text". Dropdowns → "select".

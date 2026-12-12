@@ -1,4 +1,10 @@
-import { FlowOutputError, generateStructured, type GenerateCall, type Part, type ThinkingLevel } from '@/ai/genkit'
+import {
+  type ClaudeSetting,
+  FlowOutputError,
+  generateStructured,
+  type Part,
+  type StructuredCall,
+} from '@/ai/model'
 import {
   buildTakeHomeSynthesizePrompt,
   type TakeHomeSynthesizePromptInput,
@@ -9,11 +15,14 @@ import { guardTakeHomeGuide, type SynthesizedGuide } from '@/lib/research/takeHo
 /**
  * The judgment call of this feature: reading one brief closely enough to quote it correctly,
  * reconciling what strangers report about the same assignment, and laying out a plan that fits
- * inside the brief's own limits — while keeping those three kinds of sentence apart. It is at
- * MEDIUM as a hedge: HIGH won clearly on only one brief of three, and MEDIUM often spends no
- * thought tokens at all (docs/notes/deps.md, "Thinking levels per flow — evaluated 2026-09-14").
+ * inside the brief's own limits — while keeping those three kinds of sentence apart. It was at
+ * MEDIUM on Gemini as a hedge: HIGH won clearly on only one brief of three, and MEDIUM often spends
+ * no thought tokens at all (docs/notes/deps.md, "Thinking levels per flow — evaluated 2026-09-14").
+ *
+ * On Claude it runs at Opus `high`, kept there by measurement (docs/notes/deps.md, "Claude
+ * settings per flow — measured 2026-12-10").
  */
-const THINKING_LEVEL: ThinkingLevel = 'MEDIUM'
+const SETTING: ClaudeSetting = { model: 'claude-opus-5-5', effort: 'high' }
 
 // The guide's shape lives with the guard that checks it, as `SynthesizedMap` lives in
 // `src/lib/research/guard.ts`. Re-exported here because this flow is what produces one, and a
@@ -66,11 +75,11 @@ const correction = (previous: TakeHomeSynthesizeOut, problems: string[]): Part =
  */
 export async function runTakeHomeSynthesize(
   input: TakeHomeSynthesizePromptInput,
-  generate?: GenerateCall,
+  generate?: StructuredCall,
 ): Promise<SynthesizedGuide> {
   const { system, parts } = buildTakeHomeSynthesizePrompt(input)
   const ids = new Set(input.sourceIds)
-  const opts = { system, schema: TakeHomeSynthesizeOutSchema, thinkingLevel: THINKING_LEVEL }
+  const opts = { system, schema: TakeHomeSynthesizeOutSchema, setting: SETTING }
   // `input.brief` is the haystack, and it is the same string the prompt laid out under "The
   // brief, in its own words:". One field rather than two: a second copy of the brief carried
   // beside the first is a second chance for them to differ, and a guide checked against a text

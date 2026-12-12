@@ -1,19 +1,22 @@
 import { describe, it, expect } from 'vitest'
-import { FlowOutputError } from '@/ai/genkit'
+import { z } from 'genkit'
+import { NotSent } from '@/ai/claude'
+import { FlowOutputError, generateStructured } from '@/ai/model'
 import type { CallOutcome, CallRecord, CallRole } from '../scripts/eval/recorder'
 import { LABEL, aggregate, invocationOf, percentile, refusalKind } from '../scripts/eval/metrics'
 
 const call = (role: CallRole, outcome: CallOutcome, over: Partial<CallRecord> = {}): CallRecord => ({
   role,
   outcome,
-  level: 'MEDIUM',
+  setting: 'claude-opus-5-5/high',
   ms: 0,
   input: 0,
   output: 0,
-  thought: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
   promptChars: 0,
   media: { image: 0, pdf: 0 },
-  structured: true,
+  model: 'claude-opus-5-5',
   raw: undefined,
   ...over,
 })
@@ -28,6 +31,17 @@ describe('refusalKind', () => {
     expect(refusalKind(guardRefusal())).toBe('guard')
     expect(refusalKind(new Error('boom'))).toBe('error')
   })
+
+  it('reads a call the adapter would not send as refused, not as a transport failure', async () => {
+    const setting = { model: 'claude-opus-5-5', effort: 'high' } as const
+    const notSent = async () => {
+      throw new NotSent('ANTHROPIC_API_KEY is not set')
+    }
+    const error = await generateStructured({ parts: [{ text: 'x' }], schema: z.object({}), setting }, notSent, async () => {}).catch(
+      (e: unknown) => e,
+    )
+    expect(refusalKind(error)).toBe('refused')
+  })
 })
 
 describe('invocationOf', () => {
@@ -40,6 +54,14 @@ describe('invocationOf', () => {
       seconds: 2,
     })
     expect(inv).toMatchObject({ corrected: true, refused: null })
+  })
+
+  it('an invocation’s setting is its first call’s, and none when it made no call', () => {
+    const first = call('initial', 'ok', { setting: 'claude-sonnet-5-5/medium' })
+    expect(invocationOf({ caseId: 'A', flow: 'mockTurn', run: 1, calls: [first, call('correction', 'ok')], seconds: 1 }).setting).toBe(
+      'claude-sonnet-5-5/medium',
+    )
+    expect(invocationOf({ caseId: 'A', flow: 'mockTurn', run: 1, calls: [], seconds: 0 }).setting).toBe('none')
   })
 })
 
@@ -91,6 +113,21 @@ describe('aggregate', () => {
     expect(m.dropped.quotesDropped).toBe(0.5)
     expect(m.secondsP50).toBe(2)
     expect(m.secondsP95).toBe(10)
+  })
+
+  it('counts every call a model other than the one asked for served, and means the four token counts', () => {
+    const asked = call('initial', 'ok', { input: 100, output: 40, cacheRead: 10, cacheWrite: 6 })
+    const rescued = call('initial', 'ok', { model: 'claude-opus-4-8', input: 100, output: 60 })
+    const thrown = call('initial', 'refused', { model: null })
+    const m = aggregate(
+      [
+        invocationOf({ caseId: 'A', flow: 'answerDraft', run: 1, calls: [asked, rescued], seconds: 1 }),
+        invocationOf({ caseId: 'B', flow: 'answerDraft', run: 1, calls: [thrown], error: guardRefusal(), seconds: 1 }),
+      ],
+      true,
+    )
+    expect(m.fallbackServed).toBe(1)
+    expect(m.tokens).toEqual({ input: 100, output: 50, cacheRead: 5, cacheWrite: 3 })
   })
 
   it('gives no guard-pass rate to a flow without a correction round', () => {

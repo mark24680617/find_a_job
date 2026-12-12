@@ -5,7 +5,7 @@ import { FetchBlockedError, PASTE_INSTEAD, type ParsedPosting } from './types'
 /**
  * The fallback for a career page with no API behind it. Anything below this much text is a
  * shell that renders its content with JavaScript, or a challenge page — either way there is
- * nothing to answer questions from, so it is better to say so than to hand Gemini a stub.
+ * nothing to answer questions from, so it is better to say so than to hand Claude a stub.
  */
 const MIN_JD_CHARS = 500
 

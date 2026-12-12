@@ -14,12 +14,12 @@
  * A block is a pair of tags around the text, and a tag the text forges is escaped in every
  * spelling of one we know of. Before it is wrapped, every `<` that begins one of the tag names
  * below — closing or opening, any case, followed by anything at all once the name ends
- * (`<parsed_job id=2>`), with slashes, spaces, underscores, dashes, dots, fillers, combining marks
- * or invisible format characters before or inside the name, with accents on its letters, spelled
- * in fullwidth or other compatibility letters, and after the fullwidth, small and angle-bracket
- * look-alikes of `<` — is written `&lt;`. So the only tags in a prompt that read as these names, in
- * those spellings, are the ones the builders put there, and the text in a block runs, visibly, to
- * its own closing tag. All of them are escaped in every block, not only the block's own: a posting that opened a forged `<parsed_job>` inside itself
+ * (`<parsed_job id=2>`), with slashes, spaces, underscores, dashes, dots, fillers, combining marks,
+ * control characters or invisible format characters before or inside the name, with accents on its
+ * letters, spelled in fullwidth or other compatibility letters, and after the fullwidth, small and
+ * angle-bracket look-alikes of `<` — is written `&lt;`. So the only tags in a prompt that read as
+ * these names, in those spellings, are the ones the builders put there, and the text in a block
+ * runs, visibly, to its own closing tag. All of them are escaped in every block, not only the block's own: a posting that opened a forged `<parsed_job>` inside itself
  * would otherwise offer a second parsed job. Escaping more than a tag (`<write_up_list>`) costs
  * nothing: only the `<` changes.
  *
@@ -62,10 +62,12 @@ const LESS_THAN = /[<\uFF1C\uFE64\u2039\u2329\u3008\uFE3F\u27E8\u29FC\u276C\u276
 
 /**
  * What may sit between `<` and a name, or inside one, and still read as that name: whitespace,
- * format characters, combining marks, every dash and the minus sign, dots, the solidus and reverse
- * solidus with their look-alikes, underscores, and the blank Hangul and Braille fillers.
+ * control characters (C0, DEL and C1, NEL among them: `\s` misses most, and a page's `&#x1C;`
+ * decodes to one), format characters, combining marks, every dash and the minus sign, dots, the
+ * solidus and reverse solidus with their look-alikes, underscores, and the blank Hangul and
+ * Braille fillers.
  */
-const IGNORED = /^[\s\p{Cf}\p{M}\p{Pd}_.\u00B7\u2027\u2212/\\\u2215\u2044\u29F8\u29F5\u2216\u115F\u1160\u3164\uFFA0\u2800]$/u
+const IGNORED = /^[\s\p{Cc}\p{Cf}\p{M}\p{Pd}_.\u00B7\u2027\u2212/\\\u2215\u2044\u29F8\u29F5\u2216\u115F\u1160\u3164\uFFA0\u2800]$/u
 
 /** Each name as `opensTag` compares it: underscores are among what it skips. */
 const NAMES = new Set<string>(UNTRUSTED_TAGS.map((tag) => tag.replace(/_/g, '')))

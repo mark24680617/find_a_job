@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { runLetterheadFill } from '@/ai/flows/letterheadFill'
 import { LETTERHEAD_FIELD_MAX } from '@/lib/letter/letterhead'
 import type { Fact } from '@/lib/types'
+import { answer } from './fixtures/modelAnswer'
 
 // The flow is one call and one guard, and the guard is the whole of what this file is about: a
 // value survives only when its quote is really in the document that field was named for. There is
@@ -34,7 +35,7 @@ const none = {
 }
 
 const run = (out: Record<string, unknown>) =>
-  runLetterheadFill(input, vi.fn().mockResolvedValue({ output: { ...none, ...out } }))
+  runLetterheadFill(input, vi.fn().mockResolvedValue(answer({ ...none, ...out })))
 
 describe('runLetterheadFill — what it keeps', () => {
   it('keeps a value whose quote is in the document that field was named for', async () => {
@@ -62,31 +63,30 @@ describe('runLetterheadFill — what it keeps', () => {
   })
 
   it('matches a quote the model copied with the escape the prompt put on a tag-like "<"', async () => {
-    const generate = vi.fn().mockResolvedValue({
-      output: { ...none, recipient: { text: 'Dana Wu', quote: 'Send it to &lt;WriteUp> Dana Wu' } },
-    })
+    const generate = vi.fn().mockResolvedValue(
+      answer({ ...none, recipient: { text: 'Dana Wu', quote: 'Send it to &lt;WriteUp> Dana Wu' } }),
+    )
     const filled = await runLetterheadFill({ ...input, jdText: `${jdText}\nSend it to <WriteUp> Dana Wu.` }, generate)
     expect(filled).toStrictEqual({ recipient: 'Dana Wu' })
   })
 
   it('stores a value copied with that escape as the posting wrote it', async () => {
-    const generate = vi.fn().mockResolvedValue({
-      output: { ...none, recipientTitle: { text: 'Lead, &lt;WriteUp> Team', quote: 'Lead, &lt;WriteUp> Team' } },
-    })
+    const generate = vi.fn().mockResolvedValue(
+      answer({ ...none, recipientTitle: { text: 'Lead, &lt;WriteUp> Team', quote: 'Lead, &lt;WriteUp> Team' } }),
+    )
     const filled = await runLetterheadFill({ ...input, jdText: `${jdText}\nAsk the Lead, <WriteUp> Team.` }, generate)
     expect(filled).toStrictEqual({ recipientTitle: 'Lead, <WriteUp> Team' })
     // A quote found as the model wrote it leaves the value as it is.
-    generate.mockResolvedValue({ output: { ...none, recipientTitle: { text: 'Lead, &lt; Team', quote: 'Lead, &lt; Team' } } })
+    generate.mockResolvedValue(answer({ ...none, recipientTitle: { text: 'Lead, &lt; Team', quote: 'Lead, &lt; Team' } }))
     expect(await runLetterheadFill({ ...input, jdText: `${jdText}\nAsk the Lead, &lt; Team.` }, generate)).toStrictEqual({
       recipientTitle: 'Lead, &lt; Team',
     })
   })
 
-  it('thinks at LOW, with no temperature', async () => {
-    const generate = vi.fn().mockResolvedValue({ output: none })
+  it('asks Opus at medium effort', async () => {
+    const generate = vi.fn().mockResolvedValue(answer(none))
     await runLetterheadFill(input, generate)
-    expect(generate.mock.calls[0][0].config.thinkingConfig).toEqual({ thinkingLevel: 'LOW' })
-    expect(generate.mock.calls[0][0].config).not.toHaveProperty('temperature')
+    expect(generate.mock.calls[0][0].setting).toEqual({ model: 'claude-opus-5-5', effort: 'medium' })
   })
 })
 
@@ -117,9 +117,9 @@ describe('runLetterheadFill — what it drops', () => {
     const long = 'x'.repeat(200)
     const filled = await runLetterheadFill(
       { ...input, jdText: `Applications go to Dana Wu. ${long} ${long}` },
-      vi.fn().mockResolvedValue({
-        output: { ...none, recipient: { text: 'Dana Wu', quote: `${long} ${long}` } },
-      }),
+      vi.fn().mockResolvedValue(
+        answer({ ...none, recipient: { text: 'Dana Wu', quote: `${long} ${long}` } }),
+      ),
     )
     expect(filled).toStrictEqual({})
   })
@@ -136,9 +136,9 @@ describe('runLetterheadFill — what it drops', () => {
     const long = `Dana Wu ${'a'.repeat(400)}`
     const filled = await runLetterheadFill(
       { ...input, jdText: `Applications go to ${long}.` },
-      vi.fn().mockResolvedValue({
-        output: { ...none, recipient: { text: `  ${long}  `, quote: 'Applications go to Dana Wu' } },
-      }),
+      vi.fn().mockResolvedValue(
+        answer({ ...none, recipient: { text: `  ${long}  `, quote: 'Applications go to Dana Wu' } }),
+      ),
     )
     expect(filled.recipient).toHaveLength(LETTERHEAD_FIELD_MAX)
     expect(filled.recipient?.startsWith('Dana Wu ')).toBe(true)

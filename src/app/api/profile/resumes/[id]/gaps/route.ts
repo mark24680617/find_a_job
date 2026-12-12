@@ -1,5 +1,5 @@
-import { judgeWithGemini } from '@/ai/flows/judgeFallback'
-import { FlowOutputError } from '@/ai/genkit'
+import { judgeWithModel } from '@/ai/flows/judgeFallback'
+import { FlowOutputError } from '@/ai/model'
 import { askNouls, JevError } from '@/ai/jev'
 import { NOTHING_TO_COMPARE } from '@/components/resume/copy'
 import { requireUser } from '@/lib/auth'
@@ -17,9 +17,9 @@ import type { GapsResult } from '@/lib/types'
 
 // What this resume does not say that the user's own saved postings and O*NET's data for one
 // confirmed occupation ask for. Node runtime (the default): `@/lib/db` reaches Firestore through
-// firebase-admin, and the fallback judge is a Genkit call; requireUser runs before either.
+// firebase-admin, and the fallback judge is a model call; requireUser runs before either.
 //
-// There is no Gemini flow here (spec §6.2). The judge answers one yes/no per skill and every
+// There is no writing flow here (spec §6.2). The judge answers one yes/no per skill and every
 // bucket after that is arithmetic in `@/lib/resume/gaps` — so nothing on this screen is a number
 // or a category a model chose.
 //
@@ -89,7 +89,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
 
   let judged: Awaited<ReturnType<typeof judgeSkills>>
   try {
-    judged = await judgeSkills(visibleText(resume), demanded.map((c) => c.name), { askNouls, fallback: judgeWithGemini })
+    judged = await judgeSkills(visibleText(resume), demanded.map((c) => c.name), { askNouls, fallback: judgeWithModel })
   } catch (error) {
     // Both are mapped rather than thrown on: anything escaping a handler is logged by the
     // platform with its message and stack, and nothing on this feature is logged (spec §8).

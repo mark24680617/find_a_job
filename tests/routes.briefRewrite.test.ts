@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { PrepBriefInput } from '@/ai/flows/prepBrief'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import type { Application, Fact, InterviewRound, PrepBrief, ProcessMap, Profile } from '@/lib/types'
 
 // Rewriting one round's brief, with everything behind it faked: no Admin SDK, no model call.

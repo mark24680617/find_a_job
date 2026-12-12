@@ -1,22 +1,25 @@
 import {
+  type ClaudeSetting,
   FlowOutputError,
   generateStructured,
-  type GenerateCall,
   type Part,
-  type ThinkingLevel,
-} from '@/ai/genkit'
+  type StructuredCall,
+} from '@/ai/model'
 import { buildFormParsePrompt, type FormParseInput } from '@/ai/prompts/formParse'
-import { FormParseOutSchema, type FormParseOut } from '@/ai/schemas'
+import { FormParseWireSchema, type FormParseOut, type FormParseWire } from '@/ai/schemas'
 
 /**
- * Reading a form is mostly transcription — the questions are right there. The judgment is
- * narrow and local: which control this field is, and therefore how long the answer may be.
- * It is set to MEDIUM anyway, as a hedge on thin evidence: in the 2026-09-14 evaluation one run
- * with no thinking dropped the form's stated "Max 500 characters", and runs with no thinking kept
- * pure data fields as questions in 3 of 3, against 1 of 2 at MEDIUM. The screenshot form read the
- * same either way (docs/notes/deps.md, "Thinking levels per flow — evaluated 2026-09-14").
+ * Reading a form is mostly transcription — the questions are right there. The judgment is narrow
+ * and local: which control this field is, and therefore how long the answer may be. It was set to
+ * MEDIUM on Gemini anyway, as a hedge on thin evidence: in the 2026-09-14 evaluation one run with
+ * no thinking dropped the form's stated "Max 500 characters", and runs with no thinking kept pure
+ * data fields as questions in 3 of 3, against 1 of 2 at MEDIUM. The screenshot form read the same
+ * either way (docs/notes/deps.md, "Thinking levels per flow — evaluated 2026-09-14").
+ *
+ * On Claude it runs at Opus `high`, kept there by measurement (docs/notes/deps.md, "Claude
+ * settings per flow — measured 2026-12-10").
  */
-const THINKING_LEVEL: ThinkingLevel = 'MEDIUM'
+const SETTING: ClaudeSetting = { model: 'claude-opus-5-5', effort: 'high' }
 
 /** A length limit the pasted text states outright, with the words it states it in. */
 type StatedLimit = { limit: number; unit: 'chars' | 'words'; phrase: string }
@@ -116,7 +119,47 @@ const DATA_FIELD =
   /(?<![\p{L}\p{N}])(?:name|e-?mail|phone|mobile|linkedin|github|portfolio|website|url|r[eé]sum[eé]|cv)(?![\p{L}\p{N}])/iu
 
 /**
- * What the schema cannot see: Genkit checks the read's SHAPE, and a read that drops six of seven
+ * A voluntary self-identification question (gender, ethnicity, veteran or disability status),
+ * which the prompt has the model skip: the candidate's alone to answer, and no answer to it is
+ * drafted or stored. Such a line is left out of the question count, as a data field is, and a
+ * question that is one is dropped from the read (`fromWire`). Counted, four of them make a correct
+ * two-question read short, and the correction that followed named no rule that skips them, so a
+ * second read that added them would pass the count and be kept. That was found by reading the
+ * code in review, not seen in a run.
+ *
+ * Only the form-field shape matches: every word is one of SELF_ID_TERMS or one of the few words a
+ * form frames them with (SELF_ID_FRAME), and at least one is a term; a leading "4." or "12)" is
+ * not a word of it. So "Gender?", "Are you Hispanic/Latino?", "Veteran status?", "Do you have a
+ * disability?", "Which of the following best describes your gender?", "Are you of Hispanic,
+ * Latino, or Spanish origin?" and a returned "Gender (optional)" match, and a question that only
+ * mentions such a word does not: "Describe a race condition you debugged…" and "How have you
+ * supported veterans or people with disabilities on your team?" say more than the field, and are
+ * questions the candidate gets help with. The price is the other way round: one phrased in a word
+ * outside the frame ("How do you identify your race?") is still counted and kept, as before. That
+ * is the side to err on, since a match is dropped, not only left uncounted.
+ */
+const SELF_ID_TERMS =
+  /^(?:gender|sex|pronouns?|race|racial|ethnicit(?:y|ies)|hispanic|latin[oax]|veteran|disabilit(?:y|ies))$/
+const SELF_ID_FRAME = new Set([
+  ...['what', 's', 'which', 'are', 'is', 'do', 'have', 'having', 'you', 'your', 'yourself'],
+  ...['a', 'an', 'any', 'of', 'or', 'and', 'as', 'to', 'please', 'select', 'identify', 'consider'],
+  ...['best', 'describes', 'status', 'identity', 'origin', 'protected'],
+  ...['the', 'following', 'spanish', 'optional', 'voluntary'],
+])
+
+/** A line's leading enumerator, "4." or "12)". Anchored, and its parts cannot overlap, so linear. */
+const ENUMERATOR = /^\s*\d+[.)]\s*/
+
+function asksSelfId(text: string): boolean {
+  const words = text.trim().replace(ENUMERATOR, '').replace(REQUIRED_MARK, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+  return (
+    words.some((word) => SELF_ID_TERMS.test(word)) &&
+    words.every((word) => SELF_ID_TERMS.test(word) || SELF_ID_FRAME.has(word))
+  )
+}
+
+/**
+ * What the schema cannot see: Zod checks the read's SHAPE, and a read that drops six of seven
  * questions and both stated limits is perfectly well-formed (docs/notes/deps.md, "Sampling
  * parameters dropped"). This holds the read against what the pasted text states outright.
  *
@@ -144,20 +187,26 @@ export function problemsWith(out: FormParseOut, input: FormParseInput): string[]
   }
 
   // A rough count, so only a read with fewer than half of it is short. A line that asks for a data
-  // field is left out of it (see DATA_FIELD), and the problem says how many were: it goes to a
-  // model with the form in front of it, which can count the lines too. One that asks in other
-  // words still counts, and a page pasted with the form can carry questions that are no field at
-  // all. Below three lines there is too little to go on.
+  // field or a self-identification question is left out of it (see DATA_FIELD and asksSelfId),
+  // and the problem says how many were: it goes to a model with the form in front of it, which
+  // can count the lines too. One that asks in other words still counts, and a page pasted with the
+  // form can carry questions that are no field at all. Below three lines there is too little to
+  // go on. No line is both, since no data-field word is a self-identification term or frame word.
   const endingInQuestionMark = input.text
     .split('\n')
     .filter((line) => line.trim().replace(REQUIRED_MARK, '').trimEnd().endsWith('?'))
-  const leftOut = endingInQuestionMark.filter((line) => DATA_FIELD.test(line)).length
-  const asked = endingInQuestionMark.length - leftOut
+  const dataFields = endingInQuestionMark.filter((line) => DATA_FIELD.test(line)).length
+  const selfId = endingInQuestionMark.filter(asksSelfId).length
+  const asked = endingInQuestionMark.length - dataFields - selfId
   const got = out.questions.length
   if (asked >= 3 && got < Math.ceil(asked / 2)) {
-    const notCounting = leftOut
-      ? `, not counting ${leftOut} that ${leftOut === 1 ? 'names' : 'name'} a data field`
-      : ''
+    const leftOut = [
+      ...(dataFields ? [`${dataFields} that ${dataFields === 1 ? 'names' : 'name'} a data field`] : []),
+      ...(selfId
+        ? [`${selfId} that ${selfId === 1 ? 'asks' : 'ask'} a voluntary self-identification question`]
+        : []),
+    ]
+    const notCounting = leftOut.length > 0 ? `, not counting ${leftOut.join(' and ')}` : ''
     problems.push(
       `the form has ${asked} lines that end in a question mark${notCounting}, but only ${got} ${got === 1 ? 'question' : 'questions'} came back`,
     )
@@ -208,6 +257,8 @@ const listed = <T>(items: T[], max: number, line: (item: T) => string): string[]
  * of what was missed reads as leave to add every line that ends in "?", and a data field added as
  * a question counts toward the questions that came back, so a read padded with them can pass the
  * count and be kept. In live runs 3 of 4 second reads added them without that line, 0 of 4 with it.
+ * That was measured on the line before it named self-identification questions; the clause that
+ * names them (2026-12-11) has not been measured live.
  */
 const correction = (previous: FormParseOut, problems: string[]): Part => ({
   text: [
@@ -224,10 +275,30 @@ const correction = (previous: FormParseOut, problems: string[]): Part => ({
     'What it missed:',
     ...listed(problems, LISTED_PROBLEMS, (p) => `- ${p}`),
     '',
-    'The rules have not changed: pure data fields (name, email, phone, links, uploads) are still skipped, and a line is not a field just because it ends in a question mark.',
+    'The rules have not changed: pure data fields (name, email, phone, links, uploads) and voluntary self-identification questions (gender, ethnicity, veteran or disability status) are still skipped, and a line is not a field just because it ends in a question mark.',
     'Read the whole form again and return every answerable field with the constraints the form states. Return the full structured output.',
   ].join('\n'),
 })
+
+/**
+ * A read as the product keeps it: a `limit` or a `unit` the model sent as `null` is no key at all,
+ * as it was before the wire schema required both (`FormParseWireSchema`), and a self-identification
+ * question the model returned despite the prompt is dropped, for the shapes `asksSelfId` matches,
+ * before the guard, the correction or the caller sees the read, so no answer to it is drafted or
+ * stored. Exported for the eval harness, which holds what the flow returned against what the
+ * model sent.
+ */
+export function fromWire(read: FormParseWire): FormParseOut {
+  return {
+    ...read,
+    questions: read.questions
+      .filter(({ q }) => !asksSelfId(q))
+      .map(({ q, constraints: { limit, unit, ...rest } }) => ({
+        q,
+        constraints: { ...(limit === null ? {} : { limit }), ...(unit === null ? {} : { unit }), ...rest },
+      })),
+  }
+}
 
 /**
  * A form as pasted text and/or screenshots in, its questions and artifact scope out.
@@ -244,14 +315,16 @@ const correction = (previous: FormParseOut, problems: string[]): Part => ({
  */
 export async function runFormParse(
   input: FormParseInput,
-  generate?: GenerateCall,
+  generate?: StructuredCall,
 ): Promise<FormParseOut> {
   const { system, parts } = buildFormParsePrompt(input)
+  // Asked for on the wire schema, where every question states its limit and unit or says `null`,
+  // and turned back into the record before the guard, the correction or the caller sees it.
   const ask = (prompt: Part[]) =>
     generateStructured(
-      { parts: prompt, system, schema: FormParseOutSchema, thinkingLevel: THINKING_LEVEL },
+      { parts: prompt, system, schema: FormParseWireSchema, setting: SETTING },
       generate,
-    )
+    ).then(fromWire)
 
   const first = await ask(parts)
   const problems = problemsWith(first, input)

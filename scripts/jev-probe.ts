@@ -10,7 +10,10 @@
  *   npx tsx --env-file=.env.local scripts/jev-probe.ts repeat    <dir>
  *   npx tsx --env-file=.env.local scripts/jev-probe.ts batch     <dir>   # after `cap`
  *   npx tsx --env-file=.env.local scripts/jev-probe.ts label     <dir>   # write the label sheet
- *   npx tsx --env-file=.env.local scripts/jev-probe.ts cuts      <dir> <measure-genkit.csv>   # read it back, choose
+ *   npx tsx --env-file=.env.local scripts/jev-probe.ts cuts      <dir> <gemini-answers.csv>  # read it back, choose
+ *
+ * `cuts` reads Gemini's four answers per call from the CSV scripts/measure-genkit.ts wrote. That
+ * script left with the move to Claude (it is in git history), so `cuts` reads a CSV kept from then.
  *
  * FIXTURES ONLY. CLAUDE.md's rule is no personal data in a prompt, and TypeSafe reserves
  * perpetual rights over telemetry derived from requests with zero-data-retention available only
@@ -435,7 +438,7 @@ function label(dir: string): void {
   console.log(`wrote ${sheet.labelled.length} unlabelled rows to ${path}`)
   console.log('Fill every "answer" with "yes" or "no" — "yes" when the instruction is true of the line.')
   console.log('The fourth question is asked in its positive sense: "yes" means the line is MORE than a')
-  console.log('self-description. Then run: jev-probe.ts cuts <dir> <measure-genkit.csv>')
+  console.log('self-description. Then run: jev-probe.ts cuts <dir> <gemini-answers.csv>')
 }
 
 /** A2's CSV: the four yes/no answers on the call that produced them (R13). */
@@ -444,7 +447,7 @@ function geminiAnswers(path: string): Map<string, ('yes' | 'no')[]> {
   const columns = header.split(',')
   const at = (name: string): number => {
     const index = columns.indexOf(name)
-    if (index < 0) throw new Error(`${path} has no ${name} column; re-run scripts/measure-genkit.ts`)
+    if (index < 0) throw new Error(`${path} has no ${name} column: cuts reads the CSV scripts/measure-genkit.ts wrote, a script now in git history`)
     return index
   }
   const out = new Map<string, ('yes' | 'no')[]>()
@@ -566,7 +569,7 @@ async function cuts(dir: string, genkitCsv: string | undefined): Promise<void> {
 
 async function main(): Promise<void> {
   const [mode, dir, extra] = process.argv.slice(2)
-  if (!dir) throw new Error('usage: jev-probe.ts <body|cap|primitive|language|injection|repeat|batch|label|cuts> <dir> [measure-genkit.csv]')
+  if (!dir) throw new Error('usage: jev-probe.ts <body|cap|primitive|language|injection|repeat|batch|label|cuts> <dir> [gemini-answers.csv]')
   switch (mode) {
     case 'body': return body(dir)
     case 'cap': return cap(dir)

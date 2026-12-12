@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { BOUND_MESSAGE, MAX_RESUME_BULLETS } from '@/lib/resume/bounds'
 import { DEPLOYMENT_SPENT_MESSAGE, UID_SPENT_MESSAGE } from '@/lib/resume/meter'
 import type { StoredResume } from '@/lib/resume/types'
@@ -68,9 +68,9 @@ const resume = (over: Partial<StoredResume> = {}): StoredResume => ({
   ...over,
 })
 
-const judgement = (verdict: 'pass' | 'fail' | 'unjudged', questionId: string, judge: 'jev' | 'gemini' = 'jev') => ({
+const judgement = (verdict: 'pass' | 'fail' | 'unjudged', questionId: string, judge: 'jev' | 'claude' = 'jev') => ({
   bulletId: 'b1', questionId, noul: judge === 'jev' ? 0.2 : null, verdict,
-  model: judge === 'jev' ? 'jev-1.13.0' : 'gemini-4-hydrogen', judge,
+  model: judge === 'jev' ? 'jev-1.13.0' : 'claude-opus-5-5', judge,
 })
 
 const post = (id = 'current') =>
@@ -251,13 +251,29 @@ describe('POST /api/profile/resumes/[id]/diagnose', () => {
     expect(getResume).toHaveBeenCalledTimes(3)
   })
 
-  it('names gemini as the judge when every judgement fell back', async () => {
+  it('names claude as the judge when every judgement fell back', async () => {
     judgeBullets.mockResolvedValue([
-      judgement('fail', 'result', 'gemini'), judgement('pass', 'action', 'gemini'),
-      judgement('pass', 'scale', 'gemini'), judgement('pass', 'self-description', 'gemini'),
+      judgement('fail', 'result', 'claude'), judgement('pass', 'action', 'claude'),
+      judgement('pass', 'scale', 'claude'), judgement('pass', 'self-description', 'claude'),
     ])
     await post()
-    expect(patchResume.mock.calls[0][2].diagnose.judge).toBe('gemini')
+    expect(patchResume.mock.calls[0][2].diagnose.judge).toBe('claude')
+  })
+
+  it('names claude as the judge when any judgement fell back', async () => {
+    judgeBullets.mockResolvedValue([
+      judgement('fail', 'result'), judgement('pass', 'action'),
+      judgement('pass', 'scale'), judgement('pass', 'self-description', 'claude'),
+    ])
+    await post()
+    expect(patchResume.mock.calls[0][2].diagnose.judge).toBe('claude')
+  })
+
+  it('names claude as the judge of a run with nothing to judge', async () => {
+    getResume.mockResolvedValue(resume({ text: '   ', lines: [], sections: [], entries: [], bullets: [] }))
+    expect((await post()).status).toBe(200)
+    expect(judgeBullets).not.toHaveBeenCalled()
+    expect(patchResume.mock.calls[0][2].diagnose.judge).toBe('claude')
   })
 
   it('is 422 with a flag when the findings could not be written, and writes nothing', async () => {

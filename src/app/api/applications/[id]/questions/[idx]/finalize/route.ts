@@ -1,5 +1,5 @@
 import { runFeedbackDistill } from '@/ai/flows/feedbackDistill'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { requireUser } from '@/lib/auth'
 import { getApplication, getProfile, setProfile, updateApplication } from '@/lib/db'
 import { isCoverLetter } from '@/lib/letter/letterhead'
@@ -7,8 +7,8 @@ import type { Application, Question, VoiceRule } from '@/lib/types'
 import { evidenceHolds } from '@/lib/voiceRules'
 
 // Save the human's final answer to one question, then learn from what they changed. Node
-// runtime (the default): `@/lib/db` reaches Firestore through firebase-admin and the Genkit
-// call needs it too; requireUser runs before either.
+// runtime (the default): `@/lib/db` reaches Firestore through firebase-admin, which needs it;
+// requireUser runs before it and before the Claude call.
 //
 // This is where the loop closes. The human edits the draft into the words they actually
 // submit, and the difference between those two texts is the only real signal this product

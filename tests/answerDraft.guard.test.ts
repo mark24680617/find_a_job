@@ -1,11 +1,12 @@
 import { describe, it, expect, vi } from 'vitest'
 import { runAnswerDraft } from '@/ai/flows/answerDraft'
-import { FlowOutputError, type GenerateCall } from '@/ai/genkit'
+import { FlowOutputError, type StructuredCall } from '@/ai/model'
 import { AnswerDraftOutSchema, type AnswerDraftOut } from '@/ai/schemas'
 import type { Fact, ParsedJob, Question } from '@/lib/types'
+import { answer } from './fixtures/modelAnswer'
 
-// The Genkit call is injected, so this exercises the real prompt, the real schema and the
-// real thinking level — everything except the network. What is under test is what happens AFTER the
+// The model call is injected, so this exercises the real prompt, the real schema and the
+// real setting — everything except the network. What is under test is what happens AFTER the
 // model answers: a limit is arithmetic the model is bad at, and a citation pointing at a fact
 // that does not exist (or at words the answer does not contain) is the exact failure this
 // product exists to prevent. Neither can be enforced by a schema, so both are checked here.
@@ -54,26 +55,19 @@ const draft = (over: Partial<AnswerDraftOut> = {}): AnswerDraftOut => ({
 })
 
 const returning = (...outputs: AnswerDraftOut[]) => {
-  const generate = vi.fn<GenerateCall>()
-  for (const output of outputs) generate.mockImplementationOnce(() => Promise.resolve({ output }))
+  const generate = vi.fn<StructuredCall>()
+  for (const output of outputs) generate.mockImplementationOnce(() => Promise.resolve(answer(output)))
   // Anything past the scripted answers would be a call this flow is not allowed to make.
   generate.mockImplementation(() => Promise.reject(new Error('unexpected extra model call')))
   return generate
 }
 
-interface SentRequest {
-  system?: string
-  prompt: { text?: string }[]
-  output: { schema: unknown }
-  config: { thinkingConfig: { thinkingLevel: string } }
-}
-const sent = (generate: ReturnType<typeof returning>, n: number) =>
-  generate.mock.calls[n][0] as unknown as SentRequest
+const sent = (generate: ReturnType<typeof returning>, n: number) => generate.mock.calls[n][0]
 
 /** The text appended to the retry — what the model is told it got wrong. */
 const correction = (generate: ReturnType<typeof returning>) => {
-  const prompt = sent(generate, 1).prompt
-  return prompt[prompt.length - 1].text ?? ''
+  const last = sent(generate, 1).parts.at(-1)
+  return last && 'text' in last ? last.text : ''
 }
 
 /** Just the rejection reasons, without the rejected attempt quoted above them. */
@@ -81,13 +75,13 @@ const reasons = (generate: ReturnType<typeof returning>) =>
   correction(generate).split('Why it was rejected:')[1] ?? ''
 
 describe('runAnswerDraft — the request', () => {
-  it('thinks at MEDIUM on the schema', async () => {
+  it('asks Opus at high effort on the schema', async () => {
     const generate = returning(draft())
     await runAnswerDraft(input(), generate)
 
     const req = sent(generate, 0)
-    expect(req.config).toEqual({ thinkingConfig: { thinkingLevel: 'MEDIUM' } })
-    expect(req.output).toEqual({ schema: AnswerDraftOutSchema })
+    expect(req.setting).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+    expect(req.schema).toBe(AnswerDraftOutSchema)
     expect(req.system).toContain('You draft one job-application answer')
   })
 
@@ -96,7 +90,7 @@ describe('runAnswerDraft — the request', () => {
     await runAnswerDraft({ ...input(), today: '2031-02-03' }, generate)
 
     for (const n of [0, 1]) {
-      const prompt = sent(generate, n).prompt.map((p) => p.text ?? '').join('\n')
+      const prompt = sent(generate, n).parts.map((p) => ('text' in p ? p.text : '')).join('\n')
       expect(prompt).toContain("Today's date: 2031-02-03.")
     }
   })
@@ -134,7 +128,7 @@ describe('runAnswerDraft — the correction', () => {
     expect(correction(generate)).toContain('citations')
     expect(correction(generate)).not.toContain('only the answer')
     // And the retry is still bound to the full schema, not a narrowed one.
-    expect(sent(generate, 1).output).toEqual({ schema: AnswerDraftOutSchema })
+    expect(sent(generate, 1).schema).toBe(AnswerDraftOutSchema)
   })
 })
 
@@ -164,7 +158,7 @@ describe('runAnswerDraft — the limit guard', () => {
     expect(text).toContain('10')
     expect(text).toMatch(/words/)
     // The original prompt is still in front of it; only the correction is appended.
-    expect(sent(generate, 1).prompt.slice(0, -1)).toEqual(sent(generate, 0).prompt)
+    expect(sent(generate, 1).parts.slice(0, -1)).toEqual(sent(generate, 0).parts)
   })
 
   it('throws rather than returning an over-limit answer, and does not try a third time', async () => {

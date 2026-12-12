@@ -1,5 +1,5 @@
 import { runAssignmentTranscribe } from '@/ai/flows/assignmentTranscribe'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { FetchBlockedError } from '@/adapters/types'
 import { requireUser } from '@/lib/auth'
 import { cutBrief, MAX_PDF_BYTES, MIN_BRIEF_CHARS } from '@/lib/assignment'

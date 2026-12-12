@@ -49,6 +49,8 @@ export const COLOUR_UNDETECTABLE = 'Colour-hidden text cannot be detected on thi
 /** Whose reading answered, named rather than implied. The one map: C11, D8 and E6 import it (R36). */
 export const JUDGE_NAME: Record<Judge, string> = {
   jev: 'TypeSafe’s Jev',
+  claude: 'Anthropic’s Claude',
+  // The model fallback as earlier runs stored it: never written again, still named when shown.
   gemini: 'Google’s Gemini',
 }
 

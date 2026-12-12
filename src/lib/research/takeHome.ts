@@ -1,6 +1,6 @@
 import { runTakeHomeDigest } from '@/ai/flows/takeHomeDigest'
 import { runTakeHomeSynthesize } from '@/ai/flows/takeHomeSynthesize'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { summarizeJob } from '@/ai/prompts/prepBrief'
 import type { TakeHomeEvidenceDigest } from '@/ai/prompts/takeHomeSynthesize'
 import type { TakeHomeDigestOut } from '@/ai/schemas'

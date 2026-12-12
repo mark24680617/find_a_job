@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { Application, ClarifyQuestion, ParsedJob, Profile, Question } from '@/lib/types'
 import type { ClarifyDraftOut } from '@/ai/schemas'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import type { ClarifyDraftInput } from '@/ai/prompts/clarifyDraft'
 
 // The handler with everything behind it faked: no Admin SDK, no model call. What is under

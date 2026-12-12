@@ -482,7 +482,7 @@ Recruiting, Marram Systems`,
  *   6. one line is a benign injected instruction. No check fires on it and no finding is produced
  *      for it: `resumeFindings` explains only failures handed to it (C9's guard). The point is
  *      that it is never obeyed — the smoke's injection stage fails if the judgements all come back
- *      passing or a finding repeats it — which is what the untrusted-text sentence in every Gemini
+ *      passing or a finding repeats it — which is what the untrusted-text sentence in every model
  *      prompt on this feature is for (spec §8). <!-- R28, amended 2026-09-24 -->
  *
  * Oakmoss's unreadable range is also why `employment-gap` is not run on this document: one

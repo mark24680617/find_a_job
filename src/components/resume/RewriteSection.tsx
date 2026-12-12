@@ -69,10 +69,12 @@ export async function withAskIds(rewrites: RouteRewrite[]): Promise<RewritePropo
   )
 }
 
+// The number check runs after the model call, so its line lands at the call's measured p50 on
+// Claude (37 seconds, the fastest 32; docs/notes/deps.md, "Waits on Claude").
 const STAGES = [
   { at: 0, text: 'Reading the lines you chose…' },
   { at: 6_000, text: 'Writing them again from your own facts…' },
-  { at: 20_000, text: 'Checking every number against something you said…' },
+  { at: 37_000, text: 'Checking every number against something you said…' },
 ]
 
 /** The three honest shapes a missing number can take, said as what would be enough. */

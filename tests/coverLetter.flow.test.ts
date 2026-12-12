@@ -1,9 +1,10 @@
 import { describe, it, expect, vi } from 'vitest'
 import { runAnswerDraft } from '@/ai/flows/answerDraft'
-import { FlowOutputError, type GenerateCall } from '@/ai/genkit'
+import { FlowOutputError, type StructuredCall } from '@/ai/model'
 import { type AnswerDraftOut } from '@/ai/schemas'
 import { LETTER_WORD_CEILING, newCoverLetter } from '@/lib/letter/letterhead'
 import type { Fact, ParsedJob, Question } from '@/lib/types'
+import { answer } from './fixtures/modelAnswer'
 
 // The same injected-generate shape `tests/answerDraft.guard.test.ts` uses, on the three checks a
 // letter adds. A letter is the one draft in this product a person signs their name to and sends
@@ -59,42 +60,36 @@ const draft = (over: Partial<AnswerDraftOut> = {}): AnswerDraftOut => ({
 })
 
 const returning = (...outputs: AnswerDraftOut[]) => {
-  const generate = vi.fn<GenerateCall>()
-  for (const output of outputs) generate.mockImplementationOnce(() => Promise.resolve({ output }))
+  const generate = vi.fn<StructuredCall>()
+  for (const output of outputs) generate.mockImplementationOnce(() => Promise.resolve(answer(output)))
   generate.mockImplementation(() => Promise.reject(new Error('unexpected extra model call')))
   return generate
 }
 
-interface SentRequest {
-  system?: string
-  prompt: { text?: string }[]
-  config: { thinkingConfig: { thinkingLevel: string } }
-}
-const sent = (generate: ReturnType<typeof returning>, n: number) =>
-  generate.mock.calls[n][0] as unknown as SentRequest
+const sent = (generate: ReturnType<typeof returning>, n: number) => generate.mock.calls[n][0]
 
 const correction = (generate: ReturnType<typeof returning>) => {
-  const prompt = sent(generate, 1).prompt
-  return prompt[prompt.length - 1].text ?? ''
+  const last = sent(generate, 1).parts.at(-1)
+  return last && 'text' in last ? last.text : ''
 }
 
 describe('runAnswerDraft — a cover letter', () => {
-  it('thinks at MEDIUM on it, as a form answer does', async () => {
-    // Provisional: the letter keeps its own level, pending a MEDIUM-vs-HIGH letter test.
+  it('asks Opus at high effort on it, as a form answer', async () => {
+    // The letter keeps its own setting, so it is measured and moved apart from a form answer.
     const generate = returning(draft())
     await runAnswerDraft(input(), generate)
-    expect(sent(generate, 0).config.thinkingConfig).toEqual({ thinkingLevel: 'MEDIUM' })
+    expect(sent(generate, 0).setting).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
     expect(sent(generate, 0).system).toContain('You draft one cover letter')
 
     const form = returning(draft({ text: 'A backend system I designed.' }))
     await runAnswerDraft(input({ question: formQuestion, letter: undefined }), form)
-    expect(sent(form, 0).config.thinkingConfig).toEqual({ thinkingLevel: 'MEDIUM' })
+    expect(sent(form, 0).setting).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
   })
 
   it('puts the date it was given in front of the model', async () => {
     const generate = returning(draft())
     await runAnswerDraft(input({ today: '2031-02-03' }), generate)
-    expect(sent(generate, 0).prompt.map((p) => p.text ?? '').join('\n')).toContain("Today's date: 2031-02-03.")
+    expect(sent(generate, 0).parts.map((p) => ('text' in p ? p.text : '')).join('\n')).toContain("Today's date: 2031-02-03.")
   })
 
   it('returns a letter that opens, closes and fits, without a second call', async () => {

@@ -98,8 +98,15 @@ describe('GapsSection — the judge', () => {
   it('names whichever judge answered, whenever a result is on screen', () => {
     // R36: the one JUDGE_NAME map in copy.ts, shared with C11 and E6.
     expect(html(resume({ gaps: gaps({ judge: 'jev' }) }))).toContain(`Judged by ${JUDGE_NAME.jev}.`)
+    expect(html(resume({ gaps: gaps({ judge: 'claude' }) }))).toContain(`Judged by ${JUDGE_NAME.claude}.`)
     expect(html(resume({ gaps: gaps({ judge: 'gemini' }) }))).toContain(`Judged by ${JUDGE_NAME.gemini}.`)
     expect(html(resume())).not.toContain('Judged by')
+  })
+
+  it('names both model judges', () => {
+    // `claude` is what the fallback writes now; `gemini` is what earlier runs stored, still shown.
+    expect(JUDGE_NAME.claude).toBe('Anthropic’s Claude')
+    expect(JUDGE_NAME.gemini).toBe('Google’s Gemini')
   })
 })
 

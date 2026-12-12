@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { runResumeFindings, type ResumeFindingsInput } from '@/ai/flows/resumeFindings'
+import { answer } from './fixtures/modelAnswer'
 
 // The `answerDraft` disposition: correct once, then refuse. Chosen deliberately, because the
 // rejected thing here is the product — a finding the reader cannot check against their own page
@@ -31,11 +32,10 @@ const finding = (over: Record<string, unknown> = {}) => ({
 })
 
 describe('runResumeFindings', () => {
-  it('thinks at MEDIUM and sends no temperature', async () => {
-    const generate = vi.fn().mockResolvedValue({ output: { findings: [finding()] } })
+  it('asks Opus at high effort', async () => {
+    const generate = vi.fn().mockResolvedValue(answer({ findings: [finding()] }))
     await runResumeFindings(input(), generate)
-    expect(generate.mock.calls[0][0].config.thinkingConfig).toEqual({ thinkingLevel: 'MEDIUM' })
-    expect(generate.mock.calls[0][0].config).not.toHaveProperty('temperature')
+    expect(generate.mock.calls[0][0].setting).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
   })
 
   it('makes no call at all when nothing failed', async () => {
@@ -47,15 +47,15 @@ describe('runResumeFindings', () => {
   it('corrects a quote that is not in the resume once, then takes the corrected answer', async () => {
     const generate = vi
       .fn()
-      .mockResolvedValueOnce({ output: { findings: [finding({ quote: 'References available upon request' })] } })
-      .mockResolvedValueOnce({ output: { findings: [finding()] } })
+      .mockResolvedValueOnce(answer({ findings: [finding({ quote: 'References available upon request' })] }))
+      .mockResolvedValueOnce(answer({ findings: [finding()] }))
     const out = await runResumeFindings(input(), generate)
     expect(out.findings[0].quote).toBe('References available on request')
     expect(generate).toHaveBeenCalledTimes(2)
   })
 
   it('refuses after one correction, and names positions rather than quoting the resume', async () => {
-    const bad = { output: { findings: [finding({ quote: 'References available upon request' })] } }
+    const bad = answer({ findings: [finding({ quote: 'References available upon request' })] })
     const generate = vi.fn().mockResolvedValue(bad)
     const error = await runResumeFindings(input(), generate).catch((e) => e)
     expect(error).toBeInstanceOf(FlowOutputError)
@@ -64,7 +64,7 @@ describe('runResumeFindings', () => {
   })
 
   it('refuses a checkId that was never handed over', async () => {
-    const generate = vi.fn().mockResolvedValue({ output: { findings: [finding({ checkId: 'one-page' })] } })
+    const generate = vi.fn().mockResolvedValue(answer({ findings: [finding({ checkId: 'one-page' })] }))
     const error = await runResumeFindings(input(), generate).catch((e) => e)
     expect(error).toBeInstanceOf(FlowOutputError)
     expect((error as Error).message).toMatch(/one-page/)
@@ -72,7 +72,7 @@ describe('runResumeFindings', () => {
 
   it('accepts a finding against a judgement the quoted line failed', async () => {
     const out = { findings: [finding({ checkId: 'bullet-result', quote: 'Responsible for the ledger.' })] }
-    const generate = vi.fn().mockResolvedValue({ output: out })
+    const generate = vi.fn().mockResolvedValue(answer(out))
     await expect(runResumeFindings(input(), generate)).resolves.toEqual(out)
   })
 
@@ -82,7 +82,7 @@ describe('runResumeFindings', () => {
       { checkId: 'bullet-scale', quote: 'Responsible for the ledger.' },
       { checkId: 'bullet-result', quote: 'References available on request' },
     ]) {
-      const generate = vi.fn().mockResolvedValue({ output: { findings: [finding(over)] } })
+      const generate = vi.fn().mockResolvedValue(answer({ findings: [finding(over)] }))
       await expect(runResumeFindings(input(), generate)).rejects.toBeInstanceOf(FlowOutputError)
     }
   })
@@ -95,15 +95,15 @@ describe('runResumeFindings', () => {
       { explanation: 'The ATS will reject you on this.' },
     ]
     for (const over of claims) {
-      const generate = vi.fn().mockResolvedValue({ output: { findings: [finding(over)] } })
+      const generate = vi.fn().mockResolvedValue(answer({ findings: [finding(over)] }))
       await expect(runResumeFindings(input(), generate)).rejects.toBeInstanceOf(FlowOutputError)
     }
   })
 
   it('refuses a doctrine phrase in the fix it proposes', async () => {
-    const generate = vi.fn().mockResolvedValue({
-      output: { findings: [finding({ fix: 'Say you are a results-driven team player.' })] },
-    })
+    const generate = vi.fn().mockResolvedValue(
+      answer({ findings: [finding({ fix: 'Say you are a results-driven team player.' })] }),
+    )
     await expect(runResumeFindings(input(), generate)).rejects.toBeInstanceOf(FlowOutputError)
   })
 
@@ -119,7 +119,7 @@ describe('runResumeFindings', () => {
         }),
       ],
     }
-    const generate = vi.fn().mockResolvedValue({ output: out })
+    const generate = vi.fn().mockResolvedValue(answer(out))
     await expect(
       runResumeFindings(
         input({
@@ -132,7 +132,7 @@ describe('runResumeFindings', () => {
   })
 
   it('refuses a quote that is only whitespace, after one correction', async () => {
-    const generate = vi.fn().mockResolvedValue({ output: { findings: [finding({ quote: '   ' })] } })
+    const generate = vi.fn().mockResolvedValue(answer({ findings: [finding({ quote: '   ' })] }))
     await expect(runResumeFindings(input(), generate)).rejects.toBeInstanceOf(FlowOutputError)
     expect(generate).toHaveBeenCalledTimes(2)
   })
@@ -141,7 +141,7 @@ describe('runResumeFindings', () => {
     const out = {
       findings: [finding({ askHuman: { question: 'How many regions did this cover?', why: 'The line states no scale, and only you know it.' } })],
     }
-    const generate = vi.fn().mockResolvedValue({ output: out })
+    const generate = vi.fn().mockResolvedValue(answer(out))
     await expect(runResumeFindings(input(), generate)).resolves.toEqual(out)
   })
 })

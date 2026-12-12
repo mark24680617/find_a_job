@@ -1,11 +1,12 @@
 import { describe, it, expect, vi } from 'vitest'
 import { runReconcileFacts } from '@/ai/flows/reconcileFacts'
-import { FlowOutputError, type GenerateCall } from '@/ai/genkit'
+import { FlowOutputError, type StructuredCall } from '@/ai/model'
 import { ReconcileOutSchema, type ReconcileOut } from '@/ai/schemas'
 import type { Fact, FactAdd } from '@/lib/types'
+import { answer } from './fixtures/modelAnswer'
 
-// The Genkit call is injected, so this exercises the real prompt, the real schema and the real
-// thinking level — everything except the network. What is under test is what happens AFTER the model
+// The model call is injected, so this exercises the real prompt, the real schema and the real
+// setting — everything except the network. What is under test is what happens AFTER the model
 // answers: the two relationships between fields that a shape check cannot see, and which one
 // this flow deliberately leaves to the route.
 
@@ -47,24 +48,17 @@ const out = (over: Partial<ReconcileOut> = {}): ReconcileOut => ({
 })
 
 const returning = (...outputs: ReconcileOut[]) => {
-  const generate = vi.fn<GenerateCall>()
-  for (const output of outputs) generate.mockImplementationOnce(() => Promise.resolve({ output }))
+  const generate = vi.fn<StructuredCall>()
+  for (const output of outputs) generate.mockImplementationOnce(() => Promise.resolve(answer(output)))
   generate.mockImplementation(() => Promise.reject(new Error('unexpected extra model call')))
   return generate
 }
 
-interface SentRequest {
-  system?: string
-  prompt: { text?: string }[]
-  output: { schema: unknown }
-  config: { thinkingConfig: { thinkingLevel: string } }
-}
-const sent = (generate: ReturnType<typeof returning>, n: number) =>
-  generate.mock.calls[n][0] as unknown as SentRequest
+const sent = (generate: ReturnType<typeof returning>, n: number) => generate.mock.calls[n][0]
 
 const correction = (generate: ReturnType<typeof returning>) => {
-  const prompt = sent(generate, 1).prompt
-  return prompt[prompt.length - 1].text ?? ''
+  const last = sent(generate, 1).parts.at(-1)
+  return last && 'text' in last ? last.text : ''
 }
 
 /** Just the rejection reasons, without the rejected round echoed above them. */
@@ -72,20 +66,20 @@ const reasons = (generate: ReturnType<typeof returning>) =>
   correction(generate).split('Why they were rejected:')[1] ?? ''
 
 describe('runReconcileFacts — the request', () => {
-  it('thinks at LOW on the schema', async () => {
+  it('asks Opus at medium effort on the schema', async () => {
     const generate = returning(out())
     await runReconcileFacts(input(), generate)
 
     const req = sent(generate, 0)
-    expect(req.config).toEqual({ thinkingConfig: { thinkingLevel: 'LOW' } })
-    expect(req.output).toEqual({ schema: ReconcileOutSchema })
+    expect(req.setting).toEqual({ model: 'claude-opus-5-5', effort: 'medium' })
+    expect(req.schema).toBe(ReconcileOutSchema)
     expect(req.system).toContain('You reconcile one fresh extraction against a profile')
   })
 
   it('carries refinement guidance into the prompt', async () => {
     const generate = returning(out())
     await runReconcileFacts({ ...input(), guidance: 'f2 is a different migration' }, generate)
-    const body = sent(generate, 0).prompt.map((p) => p.text ?? '').join('\n')
+    const body = sent(generate, 0).parts.map((p) => ('text' in p ? p.text : '')).join('\n')
     expect(body).toContain('f2 is a different migration')
   })
 })
@@ -139,8 +133,8 @@ describe('runReconcileFacts — the recommended-option guard', () => {
     const text = correction(generate)
     expect(text).toContain('c2')
     expect(text).toContain('ghost')
-    expect(sent(generate, 1).prompt.slice(0, -1)).toEqual(sent(generate, 0).prompt)
-    expect(sent(generate, 1).output).toEqual({ schema: ReconcileOutSchema })
+    expect(sent(generate, 1).parts.slice(0, -1)).toEqual(sent(generate, 0).parts)
+    expect(sent(generate, 1).schema).toBe(ReconcileOutSchema)
   })
 
   it('demands the whole changeset back, not just the questions', async () => {

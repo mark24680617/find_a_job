@@ -44,7 +44,8 @@ over the rows beside it; there is no score and no percentage anywhere on it.
 The page has one line about privacy — your resume is private to your account, and you can delete
 it at any time. In full, for anyone running a copy of their own:
 
-> Your resume text goes to Google's Gemini API to produce what is on this page. When a TypeSafe
+> Your resume text goes to Anthropic's Claude API to produce what is on this page; only a company
+> and role name go to Google's Gemini API, for the interview-process search. When a TypeSafe
 > API key is configured, the same text also goes to TypeSafe's Jev API for the yes/no judgements.
 > TypeSafe's terms say it does not train on what you send and that the output is yours; the same
 > terms reserve ongoing rights over telemetry derived from your requests, and zero-data-retention
@@ -59,7 +60,7 @@ About ninety seconds, most of it waiting on `npm install`.
 
 ```sh
 git clone <repository-url> find-a-job && cd find-a-job
-cp .env.example .env.local          # then fill in the six values below
+cp .env.example .env.local          # then fill in the seven values below
 npm install
 gcloud auth application-default login
 npm run dev                         # http://localhost:3000
@@ -69,8 +70,9 @@ npm run dev                         # http://localhost:3000
 
 | Variable | Where to get it |
 |---|---|
-| `GEMINI_API_KEY` | <https://aistudio.google.com/apikey> — the Gemini Developer API; the free tier is enough |
-| `TYPESAFE_API_KEY` | *optional* — the yes/no judge. Without it every judgement falls back to Gemini and each row on the Resume page says which judge answered it. With it, JEV is asked only once `CUTS_MEASURED` in `src/lib/resume/cuts.ts` is `true`, which the owner's key-arrival follow-up sets |
+| `ANTHROPIC_API_KEY` | <https://console.anthropic.com/settings/keys> — required: every structured model call runs on Claude. The API has no free tier |
+| `GEMINI_API_KEY` | <https://aistudio.google.com/apikey> — the Gemini Developer API, for the interview-process search only. That search uses Grounding with Google Search, which Gemini's free tier does not include |
+| `TYPESAFE_API_KEY` | *optional* — the yes/no judge. Without it every judgement falls back to Claude and each row on the Resume page says which judge answered it. With it, JEV is asked only once `CUTS_MEASURED` in `src/lib/resume/cuts.ts` is `true`, which the owner's key-arrival follow-up sets |
 | `RESUME_TOOLS_ENABLED` | `true` turns the Resume page's three tools on. Anything else, unset included, answers 503 on upload and every tool route — it is the kill switch, and it is read on every request so it can be flipped without a rebuild |
 | `RESUME_DEPLOYMENT_CEILING` | *optional* — metered units a day across the whole deployment before every tool refuses; `200` when unset. It limits units, not dollars. A unit is one upload, one rewrite bullet, one Gaps run, or one Diagnose run over up to 20 visible bullets. Diagnose makes one judge call a bullet plus one findings call a run; Gaps makes one judge call per 64 skills in the role family, each carrying the resume's visible text. Only the rewrite bullet's cost has a worked ceiling (four model calls); the findings and Gaps calls are not yet measured, so no dollar figure bounds the day |
 | `NEXT_PUBLIC_FB_API_KEY` | Firebase console → Project settings → Your apps → Web app → SDK setup |
@@ -93,7 +95,7 @@ login` is what gives the server side its Firestore credentials locally; on Cloud
 code picks up the runtime service account instead.
 
 ```sh
-npm test          # 2828 tests
+npm test          # the whole suite, once (vitest run)
 npm run build     # production build, typecheck included
 ```
 
@@ -113,17 +115,40 @@ Sign out and back in to pick the claim up now; otherwise it arrives within the h
 
 The service runs on Cloud Run from source — no Dockerfile; buildpacks handle it. The four
 `NEXT_PUBLIC_*` values must be passed as *build* env vars as well as runtime ones (Next.js inlines
-them into the client bundle at build time). The other four are runtime-only and never go in
-the build. `--set-env-vars` replaces every variable the service had, so the command carries all
-eight: an empty value is safe for `TYPESAFE_API_KEY` (the judge falls back to Gemini) and
-`RESUME_DEPLOYMENT_CEILING` (200), but an empty `RESUME_TOOLS_ENABLED` switches the resume tools
-off. One line:
+them into the client bundle at build time). The other five are runtime-only and never go in
+the build. No key goes on the deploy line, since gcloud records every argument in its log
+(`~/.config/gcloud/logs`). The deploy sets the non-secret values from `.env.local`, and
+`OTEL_PROPAGATORS=none`, which keeps OpenTelemetry from parsing each request's `baggage` header;
+`--update-env-vars` changes only the names it lists, so a later deploy keeps the keys already on
+the service. An empty `RESUME_DEPLOYMENT_CEILING` is safe (200), but an empty
+`RESUME_TOOLS_ENABLED` switches the resume tools off. `--timeout=600` doubles Cloud Run's default,
+which the slowest model calls on Claude can outlast.
 
 ```sh
-set -a; . ./.env.local; set +a && gcloud run deploy find-a-job --source . --region us-west1 --allow-unauthenticated \
-  --set-env-vars "^##^GEMINI_API_KEY=${GEMINI_API_KEY}##TYPESAFE_API_KEY=${TYPESAFE_API_KEY}##RESUME_TOOLS_ENABLED=${RESUME_TOOLS_ENABLED}##RESUME_DEPLOYMENT_CEILING=${RESUME_DEPLOYMENT_CEILING}##NEXT_PUBLIC_FB_API_KEY=${NEXT_PUBLIC_FB_API_KEY}##NEXT_PUBLIC_FB_AUTH_DOMAIN=${NEXT_PUBLIC_FB_AUTH_DOMAIN}##NEXT_PUBLIC_FB_PROJECT_ID=${NEXT_PUBLIC_FB_PROJECT_ID}##NEXT_PUBLIC_FB_APP_ID=${NEXT_PUBLIC_FB_APP_ID}" \
+set -a; . ./.env.local; set +a
+
+gcloud run deploy find-a-job \
+  --source . \
+  --region us-west1 \
+  --allow-unauthenticated \
+  --timeout=600 \
+  --update-env-vars "^##^RESUME_TOOLS_ENABLED=${RESUME_TOOLS_ENABLED}##RESUME_DEPLOYMENT_CEILING=${RESUME_DEPLOYMENT_CEILING}##NEXT_PUBLIC_FB_API_KEY=${NEXT_PUBLIC_FB_API_KEY}##NEXT_PUBLIC_FB_AUTH_DOMAIN=${NEXT_PUBLIC_FB_AUTH_DOMAIN}##NEXT_PUBLIC_FB_PROJECT_ID=${NEXT_PUBLIC_FB_PROJECT_ID}##NEXT_PUBLIC_FB_APP_ID=${NEXT_PUBLIC_FB_APP_ID}##OTEL_PROPAGATORS=none" \
   --update-build-env-vars "^##^NEXT_PUBLIC_FB_API_KEY=${NEXT_PUBLIC_FB_API_KEY}##NEXT_PUBLIC_FB_AUTH_DOMAIN=${NEXT_PUBLIC_FB_AUTH_DOMAIN}##NEXT_PUBLIC_FB_PROJECT_ID=${NEXT_PUBLIC_FB_PROJECT_ID}##NEXT_PUBLIC_FB_APP_ID=${NEXT_PUBLIC_FB_APP_ID}"
 ```
+
+Then set the keys on the running service, once, in your own terminal. gcloud's file logging goes
+off first, and each value comes from `.env.local` into a variable, never typed or copied from a
+printed command. Until `ANTHROPIC_API_KEY` is set, pages load but every model call fails.
+
+```sh
+export CLOUDSDK_CORE_DISABLE_FILE_LOGGING=True
+set -a; . ./.env.local; set +a
+gcloud run services update find-a-job --region us-west1 --update-env-vars "ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}" --quiet
+gcloud run services update find-a-job --region us-west1 --update-env-vars "GEMINI_API_KEY=${GEMINI_API_KEY}" --quiet
+```
+
+`TYPESAFE_API_KEY` is set the same way when it has a value; without it the judge falls back to
+Claude. Each update rolls a new revision from the current image and keeps every other variable.
 
 `firestore.rules` denies every direct client read and write. That is correct rather than
 restrictive: no browser in this product touches Firestore, and the server reaches it through the
@@ -158,11 +183,12 @@ flowchart TB
   subgraph run ["Next.js on Cloud Run"]
     API["Route handlers<br/>every one calls requireUser first"]
     ADP["Adapters<br/>ashby · greenhouse · lever · generic"]
-    FLOWS["Genkit flows<br/>profileIngest · reconcileFacts · jobInterpret<br/>formParse · clarifyDraft · answerDraft<br/>feedbackDistill · interviewInterpret · prepBrief<br/>resumeFindings · bulletRewrite · judgeFallback"]
+    FLOWS["Flows<br/>profileIngest · reconcileFacts · jobInterpret<br/>formParse · clarifyDraft · answerDraft<br/>feedbackDistill · interviewInterpret · prepBrief<br/>resumeFindings · bulletRewrite · judgeFallback"]
   end
 
   FS["Firestore<br/>users/uid/applications/id/interviews/id"]
-  GEM["Gemini 4 Hydrogen"]
+  CLAUDE["Claude Opus"]
+  GEM["Gemini (search)"]
   ATS["ATS APIs<br/>Ashby · Greenhouse · Lever"]
 
   UI -->|"sign in"| AUTH
@@ -172,14 +198,15 @@ flowchart TB
   API --> ADP
   ADP -->|"fetch posting"| ATS
   API --> FLOWS
-  FLOWS -->|"schema-constrained output"| GEM
+  FLOWS -->|"schema-constrained output"| CLAUDE
+  FLOWS -->|"interview-process search, Google Search grounding"| GEM
 ```
 
 The client never reads Firestore. It holds a Firebase Auth session, and every piece of data on
 screen arrived through a route handler that verified the ID token first.
 
-**Built with:** Gemini 4 Hydrogen · Genkit · TypeSafe Jev · Cloud Run · Firestore · Firebase Auth ·
-Next.js 16 · TypeScript · Tailwind
+**Built with:** Claude Opus · Gemini (search) · Genkit · TypeSafe Jev · Cloud Run · Firestore ·
+Firebase Auth · Next.js 16 · TypeScript · Tailwind
 
 ---
 

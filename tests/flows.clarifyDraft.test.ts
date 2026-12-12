@@ -1,11 +1,12 @@
 import { describe, it, expect, vi } from 'vitest'
 import { runClarifyDraft } from '@/ai/flows/clarifyDraft'
-import { FlowOutputError, type GenerateCall } from '@/ai/genkit'
+import { FlowOutputError, type StructuredCall } from '@/ai/model'
 import { ClarifyDraftOutSchema, type ClarifyDraftOut } from '@/ai/schemas'
 import type { Fact, Question } from '@/lib/types'
+import { answer } from './fixtures/modelAnswer'
 
-// The Genkit call is injected, so this exercises the real prompt, the real schema and the
-// real thinking level — everything except the network. What is under test is what happens AFTER the
+// The model call is injected, so this exercises the real prompt, the real schema and the
+// real setting — everything except the network. What is under test is what happens AFTER the
 // model answers: a `recommended` that names no real option is a default the UI cannot honour,
 // and it is a relationship between two fields, not a shape, so the schema cannot catch it.
 
@@ -47,24 +48,17 @@ const q = (over: Partial<ClarifyDraftOut['questions'][number]> = {}): ClarifyDra
 const out = (...questions: ClarifyDraftOut['questions']): ClarifyDraftOut => ({ questions })
 
 const returning = (...outputs: ClarifyDraftOut[]) => {
-  const generate = vi.fn<GenerateCall>()
-  for (const output of outputs) generate.mockImplementationOnce(() => Promise.resolve({ output }))
+  const generate = vi.fn<StructuredCall>()
+  for (const output of outputs) generate.mockImplementationOnce(() => Promise.resolve(answer(output)))
   generate.mockImplementation(() => Promise.reject(new Error('unexpected extra model call')))
   return generate
 }
 
-interface SentRequest {
-  system?: string
-  prompt: { text?: string }[]
-  output: { schema: unknown }
-  config: { thinkingConfig: { thinkingLevel: string } }
-}
-const sent = (generate: ReturnType<typeof returning>, n: number) =>
-  generate.mock.calls[n][0] as unknown as SentRequest
+const sent = (generate: ReturnType<typeof returning>, n: number) => generate.mock.calls[n][0]
 
 const correction = (generate: ReturnType<typeof returning>) => {
-  const prompt = sent(generate, 1).prompt
-  return prompt[prompt.length - 1].text ?? ''
+  const last = sent(generate, 1).parts.at(-1)
+  return last && 'text' in last ? last.text : ''
 }
 
 /** Just the rejection reasons, without the rejected round echoed above them. */
@@ -72,20 +66,20 @@ const reasons = (generate: ReturnType<typeof returning>) =>
   correction(generate).split('Why they were rejected:')[1] ?? ''
 
 describe('runClarifyDraft — the request', () => {
-  it('thinks at MEDIUM on the schema', async () => {
+  it('asks Opus at high effort on the schema', async () => {
     const generate = returning(out(q()))
     await runClarifyDraft(input(), generate)
 
     const req = sent(generate, 0)
-    expect(req.config).toEqual({ thinkingConfig: { thinkingLevel: 'MEDIUM' } })
-    expect(req.output).toEqual({ schema: ClarifyDraftOutSchema })
+    expect(req.setting).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+    expect(req.schema).toBe(ClarifyDraftOutSchema)
     expect(req.system).toContain('You set up one job-application answer before it is written')
   })
 
   it('puts the date it was given in front of the model', async () => {
     const generate = returning(out(q()))
     await runClarifyDraft({ ...input(), today: '2031-02-03' }, generate)
-    expect(sent(generate, 0).prompt.map((p) => p.text ?? '').join('\n')).toContain("Today's date: 2031-02-03.")
+    expect(sent(generate, 0).parts.map((p) => ('text' in p ? p.text : '')).join('\n')).toContain("Today's date: 2031-02-03.")
   })
 })
 
@@ -122,8 +116,8 @@ describe('runClarifyDraft — the recommended-option guard', () => {
     expect(text).toContain('c2')
     expect(text).toContain('ghost')
     // Only the correction is appended; the original prompt is still there.
-    expect(sent(generate, 1).prompt.slice(0, -1)).toEqual(sent(generate, 0).prompt)
-    expect(sent(generate, 1).output).toEqual({ schema: ClarifyDraftOutSchema })
+    expect(sent(generate, 1).parts.slice(0, -1)).toEqual(sent(generate, 0).parts)
+    expect(sent(generate, 1).schema).toBe(ClarifyDraftOutSchema)
   })
 
   it('throws rather than returning a round with a phantom recommendation, and does not try a third time', async () => {

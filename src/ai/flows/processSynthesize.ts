@@ -1,16 +1,25 @@
-import { FlowOutputError, generateStructured, type GenerateCall, type Part, type ThinkingLevel } from '@/ai/genkit'
+import {
+  type ClaudeSetting,
+  FlowOutputError,
+  generateStructured,
+  type Part,
+  type StructuredCall,
+} from '@/ai/model'
 import { buildProcessSynthesizePrompt, type ProcessSynthesizePromptInput } from '@/ai/prompts/processSynthesize'
 import { ProcessSynthesizeOutSchema, type ProcessSynthesizeOut } from '@/ai/schemas'
 import { guardProcessMap, type SynthesizedMap } from '@/lib/research/guard'
 
 /**
- * This is the judgment call of the feature: reconciling five searches and six write-ups into
- * one ordered loop, deciding what is reported and what is merely usual, and citing each
- * stage to what actually says so. It is at MEDIUM as a hedge: no level separated from noise, and
- * HIGH twice called a take-home "yes" on "some tracks" evidence, so being the judgment call is no
- * reason to raise it (docs/notes/deps.md, "Thinking levels per flow — evaluated 2026-09-14").
+ * This is the judgment call of the feature: reconciling five searches and six write-ups into one
+ * ordered loop, deciding what is reported and what is merely usual, and citing each stage to what
+ * actually says so. It was at MEDIUM on Gemini as a hedge: no level separated from noise, and HIGH
+ * twice called a take-home "yes" on "some tracks" evidence, so being the judgment call is no reason
+ * to raise it (docs/notes/deps.md, "Thinking levels per flow — evaluated 2026-09-14").
+ *
+ * On Claude it runs at Opus `high`, kept there by measurement (docs/notes/deps.md, "Claude
+ * settings per flow — measured 2026-12-10").
  */
-const THINKING_LEVEL: ThinkingLevel = 'MEDIUM'
+const SETTING: ClaudeSetting = { model: 'claude-opus-5-5', effort: 'high' }
 
 /** Nullable on the wire, optional on the record — the shape the rest of the product uses. */
 function toMap(out: ProcessSynthesizeOut): SynthesizedMap {
@@ -46,10 +55,10 @@ const correction = (previous: ProcessSynthesizeOut, problems: string[]): Part =>
 })
 
 /** All the evidence in — the loop out, guarded once, corrected once, refused after that. */
-export async function runProcessSynthesize(input: ProcessSynthesizePromptInput, generate?: GenerateCall): Promise<SynthesizedMap> {
+export async function runProcessSynthesize(input: ProcessSynthesizePromptInput, generate?: StructuredCall): Promise<SynthesizedMap> {
   const { system, parts } = buildProcessSynthesizePrompt(input)
   const ids = new Set(input.sourceIds)
-  const opts = { system, schema: ProcessSynthesizeOutSchema, thinkingLevel: THINKING_LEVEL }
+  const opts = { system, schema: ProcessSynthesizeOutSchema, setting: SETTING }
 
   // The map the guard saw is the map that ships: one of its rules walks an uncited "no" on
   // the take-home back to "unknown" in place, and a second `toMap` of the same output would

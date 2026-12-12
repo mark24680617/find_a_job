@@ -1,4 +1,4 @@
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { requireUser } from '@/lib/auth'
 import { getApplication, updateApplication } from '@/lib/db'
 import { researchProcess } from '@/lib/research/pipeline'

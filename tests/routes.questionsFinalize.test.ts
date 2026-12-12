@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Application, Profile, Question, VoiceRule } from '@/lib/types'
 import type { FeedbackDistillOut } from '@/ai/schemas'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import type { FeedbackDistillInput } from '@/ai/prompts/feedbackDistill'
 import { newCoverLetter } from '@/lib/letter/letterhead'
 

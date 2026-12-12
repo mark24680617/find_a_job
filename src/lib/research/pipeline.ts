@@ -2,7 +2,7 @@ import { humanizeSlug } from '@/adapters/html'
 import { runProcessDigest, type ProcessDigest } from '@/ai/flows/processDigest'
 import { runProcessGather } from '@/ai/flows/processGather'
 import { runProcessSynthesize } from '@/ai/flows/processSynthesize'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { summarizeJob } from '@/ai/prompts/prepBrief'
 import type { EvidenceDigest, EvidenceNote } from '@/ai/prompts/processSynthesize'
 import { readSource, resolveGroundingUrl, searchHackerNews, searchReddit } from '@/lib/research/community'
@@ -335,9 +335,12 @@ export async function researchProcess(input: ResearchInput): Promise<ProcessMap>
     stale,
     firstHand: digest.firstHand,
   }))
+  // The stages go to the synthesis only: it never sees a write-up, so a stage's length and
+  // contents reach the map through here, while the stored guide above keeps its own fields.
   const digestsForPrompt: EvidenceDigest[] = read.map(({ sourceId, digest }) => ({
     sourceId,
     takeaways: digest.takeaways,
+    stages: digest.stages,
     questionsReported: digest.questionsReported,
     quotes: digest.quotes,
   }))

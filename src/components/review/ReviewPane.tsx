@@ -123,27 +123,43 @@ export function storyNoteFor(newFacts: number, storyDropped: number | undefined)
 }
 
 // The two waits on this screen. Both are a model reading something, so both take the shape
-// every wait in the product takes; the lines are what the flow is actually doing.
+// every wait in the product takes; the lines are what the flow is actually doing. The claim check
+// runs after the model call, so its line lands at the call's measured p50 on Claude (12 seconds,
+// the fastest 7; docs/notes/deps.md, "Waits on Claude"), not while every draft is still out.
 const DRAFT_STAGES = [
   { at: 0, text: 'Writing the answer…' },
-  { at: 5000, text: 'Checking every claim against your facts…' },
+  { at: 12_000, text: 'Checking every claim against your facts…' },
 ]
-// The same two lines on a letter's clock. The claim check runs after the model call, so its line
-// lands just before the fastest measured letter call (27 seconds) ends rather than five seconds in,
-// where it would sit over most of a minute of writing.
+// The same two lines on a letter's clock: the letter call's p50 is 55 seconds (the fastest
+// measured, 38), so the claim check's line lands there rather than over a letter still being written.
 const LETTER_DRAFT_STAGES = [
   { at: 0, text: 'Writing the answer…' },
-  { at: 25_000, text: 'Checking every claim against your facts…' },
+  { at: 55_000, text: 'Checking every claim against your facts…' },
 ]
-// Measured at MEDIUM thinking on 2026-09-14 (docs/notes/deps.md, "Thinking levels per flow"): a
-// form answer's draft call took 5–22 seconds, median about 10, over fifteen runs, with two outliers
-// near a minute. The range is that spread with room for the route's own reads.
-const DRAFT_NOTE = 'Usually takes 10–30 seconds.'
+// The same two lines when a new story goes with a form answer: the route reads the story into the
+// profile before the draft is written, so the claim check waits for both, the story read's p50 of
+// 14.5 seconds and the draft's 16.5 with a story (the fastest pair measured, 26).
+const STORY_DRAFT_STAGES = [
+  { at: 0, text: 'Writing the answer…' },
+  { at: 31_000, text: 'Checking every claim against your facts…' },
+]
+
+/**
+ * Which clock a draft's wait runs on. A letter keeps its own even with a new story: the fastest
+ * story read and the fastest letter come to 51 seconds, under its 55.
+ */
+export function draftStagesFor({ letter, newStory }: { letter: boolean; newStory: boolean }) {
+  if (letter) return LETTER_DRAFT_STAGES
+  return newStory ? STORY_DRAFT_STAGES : DRAFT_STAGES
+}
+// Measured on Claude on 2026-12-11 (docs/notes/deps.md, "Waits on Claude"): a form answer's draft
+// call has a p50 of 12 seconds and a p95 of 17.5. A story told for the first time adds a profile
+// ingest before it (p95 15 seconds), which takes the route's p95 to 32; the correction round, rarely
+// needed, spends a second call and is not counted.
+const DRAFT_NOTE = 'Usually takes 10–45 seconds.'
 // A letter is three times the length of a form answer, but it is still one call. Measured the same
-// day at MEDIUM over twenty runs: 27–75 seconds, median about 51. A story told for the first time
-// adds a profile ingest of 5–14 seconds before it, and the correction round, rarely needed, spends a
-// second call.
-const LETTER_DRAFT_NOTE = 'Usually takes about a minute.'
+// day: p50 55 seconds, p95 105, and just under 120 with a new story's ingest before it.
+const LETTER_DRAFT_NOTE = 'Usually takes 1–2 minutes.'
 
 // Said in two places, because there are two places a draft can be asked for while the letterhead
 // is in hand: under the panel, where the buttons that start one are, and beside the ask queue's
@@ -990,7 +1006,11 @@ export function ReviewPane({
           <Working
             busy={drafting || clarifying}
             className="mt-4 empty:mt-0"
-            stages={clarifying ? CLARIFY_STAGES : letter ? LETTER_DRAFT_STAGES : DRAFT_STAGES}
+            stages={
+              clarifying
+                ? CLARIFY_STAGES
+                : draftStagesFor({ letter, newStory: storyDirty && story.trim() !== '' })
+            }
             note={clarifying ? CLARIFY_NOTE : letter ? LETTER_DRAFT_NOTE : DRAFT_NOTE}
           />
 

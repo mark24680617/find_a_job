@@ -5,15 +5,16 @@ import type { RoleFamily } from '@/lib/research/roleFamily'
 
 /**
  * The synthesis prompt: the brief and the evidence in, the guide out. The system text is the
- * spec's (§5.4, as its sections "Amended 2026-12-07 (blind judging on gemini-4-hydrogen)" and
- * "Amended 2026-12-07 (third-party text as data, §7.3 of the workflow-fixes spec)" change it),
- * word for word. Its whole job is to keep three kinds of sentence apart — what the
- * brief says, what people report, and what we suggest — and the layout below is what makes
- * that possible to check: the brief arrives whole under a heading of its own, the observations
- * carry their source ids in square brackets, and each digest is one labelled block. The guard
- * that follows checks exactly the two claims the layout supports. The brief and the evidence are
- * somebody else's text, so each section sits in a tagged block (`untrustedBlock`), which changes
- * nothing in the brief but a forged tag: the guard checks every quote against the brief itself.
+ * spec's (§5.4, as its sections "Amended 2026-12-07 (blind judging on gemini-4-hydrogen)",
+ * "Amended 2026-12-07 (third-party text as data, §7.3 of the workflow-fixes spec)" and "Amended
+ * 2026-12-10 (prompts for Claude, §7.5 of the Claude migration spec)" change it), word for word.
+ * Its whole job is to keep three kinds of sentence apart — what the brief says, what people report,
+ * and what we suggest — and the layout below is what makes that possible to check: the brief
+ * arrives whole under a heading of its own, the observations carry their source ids in square
+ * brackets, and each digest is one labelled block. The guard that follows checks exactly the two
+ * claims the layout supports. The brief and the evidence are somebody else's text, so each section
+ * sits in a tagged block (`untrustedBlock`), which changes nothing in the brief but a forged tag:
+ * the guard checks every quote against the brief itself.
  */
 export const TAKE_HOME_SYNTHESIZE_SYSTEM = `You prepare a candidate for one take-home assignment from two kinds of evidence: the brief
 they were given, and what people report about this company's take-home.
@@ -41,8 +42,10 @@ Rules:
    could not settle. Not the deadline: the round already asks for that. Nor a choice the brief
    deliberately leaves to the candidate: a brief that says the format or the tool is theirs to
    pick has answered it, and asking it back asks for the choice to be taken away.
-5. caveats state plainly the age and thinness of the evidence and what it rests on, as the
-   line "What the evidence rests on" gives it.
+5. caveats tell the candidate, plainly, how many reports the evidence rests on, as the line
+   "What the evidence rests on" gives it, and how old and thin they are. Leave out whether web
+   search ran: that is how this run went, not something the candidate can act on, and the page
+   already says when the web could not be reached.
 6. Say nothing about the candidate, in any field. This is about the assignment and the
    company.
 7. Never name an input label ("grounded", "digest", "observation", "notes") in any field: say

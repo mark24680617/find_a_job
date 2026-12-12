@@ -1,6 +1,6 @@
 import { runMockDebrief } from '@/ai/flows/mockDebrief'
 import { runMockTurn } from '@/ai/flows/mockTurn'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { describeStage } from '@/ai/prompts/mockTurn'
 import type { MockTurnOut } from '@/ai/schemas'
 import { requireUser } from '@/lib/auth'
@@ -24,8 +24,8 @@ import type {
 } from '@/lib/types'
 
 // One mock round, as a session on the round record. Node runtime (the default): `@/lib/db`
-// reaches Firestore through firebase-admin and the Genkit calls need it too; requireUser runs
-// before either.
+// reaches Firestore through firebase-admin, which needs it; requireUser runs before it and
+// before the Claude calls.
 //
 // Four actions on one endpoint, because they are four moves in one conversation and every one
 // of them answers with the same thing — the round exactly as it is now, read back after the

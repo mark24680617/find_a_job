@@ -4,6 +4,9 @@ import { aggregate, type FlowLevelMetrics, type FlowName, type Invocation, type 
 import type { EvalCase, RunOutput } from '../scripts/eval/runner'
 import {
   DEFAULT_ASSUMPTIONS,
+  FALLBACK_PRICE_FACTOR,
+  PRICED_MODELS,
+  PRICES,
   assumptionsFrom,
   costUsd,
   estimate,
@@ -16,43 +19,43 @@ import {
 const planned = (over: Partial<PlannedInvocation> = {}): PlannedInvocation => ({
   caseId: 'case-1',
   flow: 'answerDraft',
-  level: 'MEDIUM',
+  setting: 'claude-opus-5-5/medium',
   promptChars: 10_000,
   media: { image: 0, pdf: 0 },
-  structured: true,
-  assumedLevel: false,
+  assumedSetting: false,
   ...over,
 })
 
 const assumptions: Assumptions = {
   ...DEFAULT_ASSUMPTIONS,
   outputTokens: { ...DEFAULT_ASSUMPTIONS.outputTokens, answerDraft: 500 },
-  thoughtTokens: { ...DEFAULT_ASSUMPTIONS.thoughtTokens, MEDIUM: 1_000 },
+  thinkingTokens: { ...DEFAULT_ASSUMPTIONS.thinkingTokens, medium: 1_000 },
 }
 
 const evalCase = (id: string, plan: EvalCase['plan']): EvalCase => ({ id, requires: [], plan, judged: [], run: async () => {} })
 
-const call = (level: string, promptChars: number, over: Partial<CallRecord> = {}): CallRecord => ({
+const call = (setting: string, promptChars: number, over: Partial<CallRecord> = {}): CallRecord => ({
   role: 'initial',
   outcome: 'refused',
-  level,
+  setting,
+  model: null,
   ms: 0,
   input: 0,
   output: 0,
-  thought: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
   promptChars,
   media: { image: 0, pdf: 0 },
-  structured: true,
   raw: undefined,
   ...over,
 })
 
-const captured = (caseId: string, flow: FlowName, level: string, promptChars: number): Invocation => ({
+const captured = (caseId: string, flow: FlowName, setting: string, promptChars: number): Invocation => ({
   caseId,
   flow,
-  level,
+  setting,
   run: 1,
-  calls: [call(level, promptChars)],
+  calls: [call(setting, promptChars)],
   refused: 'refused',
   corrected: false,
   seconds: 0,
@@ -75,15 +78,18 @@ const metrics = (invocations: number, tokens: FlowLevelMetrics['tokens']): FlowL
   refusals: { guard: 0, schema: 0, transport: 0, refused: 0, error: 0 },
   schemaRetryRate: 0,
   transientRetries: 0,
+  fallbackServed: 0,
   dropped: {},
   secondsP50: 1,
   secondsP95: 1,
   tokens,
 })
 
+const output = (n: number) => ({ input: 1, output: n, cacheRead: 0, cacheWrite: 0 })
+
 const results = (flows: Results['flows']): Results => ({
   schema: 1,
-  model: 'test',
+  model: 'claude',
   runAt: '2026-11-19T00:00:00.000Z',
   runs: 3,
   cases: [],
@@ -91,26 +97,54 @@ const results = (flows: Results['flows']): Results => ({
   flows,
 })
 
-describe('estimate', () => {
-  it('prices a call’s tokens with one formula: input at the input rate, output and thought at the output rate', () => {
-    expect(costUsd({ input: 1_000_000, output: 0, thought: 0 })).toBe(1.5)
-    expect(costUsd({ input: 0, output: 1_000_000, thought: 1_000_000 })).toBe(15)
+const OPUS_MEDIUM = { model: 'claude-opus-5-5', effort: 'medium' } as const
+const OPUS_XHIGH = { model: 'claude-opus-5-5', effort: 'xhigh' } as const
+
+describe('prices', () => {
+  it('prices Opus and Sonnet per million', () => {
+    expect(costUsd('claude-opus-5-5', { input: 1e6, output: 1e6, cacheRead: 0, cacheWrite: 0 })).toBe(24)
+    expect(costUsd('claude-sonnet-5-5', { input: 1e6, output: 0, cacheRead: 1e6, cacheWrite: 0 })).toBe(2.1)
   })
 
-  it('prices one structured call at Hydrogen’s rate', () => {
+  it('prices each of the four counts at its own rate', () => {
+    expect(PRICES['claude-opus-5-5']).toEqual({ input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 })
+    expect(PRICES['claude-sonnet-5-5']).toEqual({ input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 })
+    expect(costUsd('claude-opus-5-5', { input: 0, output: 0, cacheRead: 0, cacheWrite: 1e6 })).toBe(5)
+    expect(costUsd('claude-sonnet-5-5', { input: 0, output: 1e6, cacheRead: 0, cacheWrite: 1e6 })).toBe(12.5)
+  })
+
+  it('names exactly the models it has prices for', () => {
+    expect([...PRICED_MODELS].sort()).toEqual(['claude-opus-5-5', 'claude-sonnet-5-5'])
+  })
+
+  it('bounds a refusal fallback’s prices at 1.25 times the requested model’s', () => {
+    // claude-opus-4-8 at $5 / $25 against Opus 5.5's $4 / $20.
+    expect(FALLBACK_PRICE_FACTOR).toBe(1.25)
+    expect(PRICES['claude-opus-5-5'].input * FALLBACK_PRICE_FACTOR).toBe(5)
+    expect(PRICES['claude-opus-5-5'].output * FALLBACK_PRICE_FACTOR).toBe(25)
+  })
+})
+
+describe('estimate', () => {
+  it('prices one structured call at its model’s rates, its thinking billed as output', () => {
     const e = estimate([planned()], 1, assumptions, [])
     expect(e.rows).toHaveLength(1)
-    expect(e.rows[0].inputTokens).toBe(2_750)
-    expect(e.rows[0].expectedUsd).toBeCloseTo(0.015375, 6)
-    expect(e.rows[0].ceilingUsd).toBeCloseTo(0.0615, 6)
-    expect(e.totalExpectedUsd).toBeCloseTo(0.015375, 6)
-    expect(e.totalCeilingUsd).toBeCloseTo(0.0615, 6)
+    expect(e.rows[0]).toMatchObject({ setting: 'claude-opus-5-5/medium', inputTokens: 2_750, outputTokens: 1_500 })
+    expect(e.rows[0].expectedUsd).toBeCloseTo(0.041, 9)
+    expect(e.rows[0].ceilingUsd).toBeCloseTo(0.164, 9)
+    expect(e.totalExpectedUsd).toBeCloseTo(0.041, 9)
+    expect(e.totalCeilingUsd).toBeCloseTo(0.164, 9)
+  })
+
+  it('prices a Sonnet setting at Sonnet’s rates', () => {
+    const e = estimate([planned({ setting: 'claude-sonnet-5-5/medium' })], 1, assumptions, [])
+    expect(e.rows[0].expectedUsd).toBeCloseTo(0.0205, 9)
   })
 
   it('multiplies by runs', () => {
     const e = estimate([planned()], 3, assumptions, [])
-    expect(e.totalExpectedUsd).toBeCloseTo(0.046125, 6)
-    expect(e.totalCeilingUsd).toBeCloseTo(0.1845, 6)
+    expect(e.totalExpectedUsd).toBeCloseTo(0.123, 9)
+    expect(e.totalCeilingUsd).toBeCloseTo(0.492, 9)
   })
 
   it('uses the assumed size for a step capture mode could not reach, and says so', () => {
@@ -121,14 +155,19 @@ describe('estimate', () => {
 
   it('lists every assumption under the figures', () => {
     const text = formatEstimate(estimate([planned()], 1, assumptions, []))
-    expect(text).toContain('$1.50')
-    expect(text).toContain('$7.50')
+    for (const price of ['$4.00', '$20.00', '$0.20', '$5.00', '$2.00', '$10.00', '$0.10', '$2.50']) expect(text).toContain(price)
     expect(text).toContain('4 characters a token')
     expect(text).toContain('250')
     expect(text).toContain('1,100')
+    expect(text).toContain('thinking tokens per call, billed as output: medium 1,000, high 8,000, xhigh 20,000')
+    // As `assumptionsFrom` measures it: per invocation, so it errs high; a call that throws counts nothing, so also low.
+    expect(text).toContain(
+      'output and thinking tokens per call are guesses until a measured run replaces them; a measured mean is per invocation, so retries and correction rounds raise it, while a call that throws records none and lowers it',
+    )
+    expect(text).not.toContain('lower bound')
   })
 
-  it('adds an image and a schema to a structured call’s input, and doubles an unguarded flow for the ceiling', () => {
+  it('adds an image and a schema to a call’s input, and doubles an unguarded flow for the ceiling', () => {
     const e = estimate(
       [planned({ flow: 'profileIngest', promptChars: 4_001, media: { image: 1, pdf: 0 } })],
       1,
@@ -136,33 +175,29 @@ describe('estimate', () => {
       [],
     )
     expect(e.rows[0].inputTokens).toBe(1_001 + 250 + 1_100)
-    expect(e.rows[0].expectedUsd).toBeCloseTo(0.0485265, 6)
-    expect(e.rows[0].ceilingUsd).toBeCloseTo(0.097053, 6)
+    expect(e.rows[0].outputTokens).toBe(2_000 + 3_000)
+    expect(e.rows[0].expectedUsd).toBeCloseTo(0.109404, 9)
+    expect(e.rows[0].ceilingUsd).toBeCloseTo(0.218808, 9)
   })
 
-  it('adds a PDF and no schema to an unstructured call’s input', () => {
+  it('adds a PDF to a call’s input', () => {
+    const e = estimate([planned({ flow: 'takeHomeDigest', promptChars: 2_000, media: { image: 0, pdf: 1 } })], 1, DEFAULT_ASSUMPTIONS, [])
+    expect(e.rows[0].inputTokens).toBe(500 + 250 + 2_000)
+    expect(e.rows[0].expectedUsd).toBeCloseTo(0.079, 9)
+    expect(e.rows[0].ceilingUsd).toBeCloseTo(0.158, 9)
+  })
+
+  it('takes a flow’s thinking override before the effort’s', () => {
     const e = estimate(
-      [planned({ flow: 'takeHomeDigest', level: 'LOW', promptChars: 2_000, media: { image: 0, pdf: 1 }, structured: false })],
+      (['medium', 'high', 'xhigh'] as const).map((effort) => planned({ flow: 'coverLetter', setting: `claude-opus-5-5/${effort}` })),
       1,
       DEFAULT_ASSUMPTIONS,
       [],
     )
-    expect(e.rows[0].inputTokens).toBe(500 + 0 + 2_000)
-    expect(e.rows[0].expectedUsd).toBeCloseTo(0.0105, 6)
-    expect(e.rows[0].ceilingUsd).toBeCloseTo(0.021, 6)
-  })
-
-  it('takes a flow’s thought override before the level’s', () => {
-    const e = estimate(
-      (['LOW', 'MEDIUM', 'HIGH'] as const).map((level) => planned({ flow: 'coverLetter', level })),
-      1,
-      DEFAULT_ASSUMPTIONS,
-      [],
-    )
-    expect(e.rows.map((r) => [r.level, r.thoughtTokens])).toEqual([
-      ['LOW', 500],
-      ['MEDIUM', 20_000],
-      ['HIGH', 40_000],
+    expect(e.rows.map((r) => [r.setting, r.outputTokens])).toEqual([
+      ['claude-opus-5-5/medium', 900 + 3_000],
+      ['claude-opus-5-5/high', 900 + 20_000],
+      ['claude-opus-5-5/xhigh', 900 + 40_000],
     ])
   })
 
@@ -172,11 +207,17 @@ describe('estimate', () => {
     )
   })
 
-  it('names each flow whose own level was assumed', () => {
-    const e = estimate([planned({ flow: 'reconcileFacts', level: 'HIGH', assumedLevel: true })], 1, assumptions, [])
-    expect(e.rows[0].assumedLevel).toBe(1)
+  it('refuses a setting whose model it has no prices for', () => {
+    expect(() => estimate([planned({ setting: 'claude-opus-4-8/high' })], 1, DEFAULT_ASSUMPTIONS, [])).toThrow(
+      'no prices for claude-opus-4-8',
+    )
+  })
+
+  it('names each flow whose own setting was assumed', () => {
+    const e = estimate([planned({ flow: 'reconcileFacts', setting: 'claude-opus-5-5/xhigh', assumedSetting: true })], 1, assumptions, [])
+    expect(e.rows[0].assumedSetting).toBe(1)
     expect(e.assumptions).toContain(
-      'own level not captured for reconcileFacts: priced at HIGH until a measured run says otherwise',
+      'own setting not captured for reconcileFacts: priced at claude-opus-5-5/xhigh until a measured run says otherwise',
     )
   })
 
@@ -188,16 +229,19 @@ describe('estimate', () => {
 })
 
 describe('plannedFrom', () => {
-  it('reads an own-level plan’s level off its captured call, by position within case and flow', () => {
+  it('reads an own-setting plan’s setting off its captured call, by position within case and flow', () => {
     const cases = [evalCase('process', [{ flow: 'processDigest', count: 2 }])]
     const out = plannedFrom(
       cases,
-      capture([captured('process', 'processDigest', 'LOW', 100), captured('process', 'processDigest', 'LOW', 200)]),
+      capture([
+        captured('process', 'processDigest', 'claude-opus-5-5/medium', 100),
+        captured('process', 'processDigest', 'claude-sonnet-5-5/high', 200),
+      ]),
       ['own'],
     )
-    expect(out.map((p) => [p.level, p.promptChars, p.assumedLevel])).toEqual([
-      ['LOW', 100, false],
-      ['LOW', 200, false],
+    expect(out.map((p) => [p.setting, p.promptChars, p.assumedSetting])).toEqual([
+      ['claude-opus-5-5/medium', 100, false],
+      ['claude-sonnet-5-5/high', 200, false],
     ])
   })
 
@@ -211,13 +255,16 @@ describe('plannedFrom', () => {
     ]
     const out = plannedFrom(
       cases,
-      capture([captured('process', 'processDigest', 'LOW', 100), captured('process', 'processDigest', 'LOW', 200)]),
+      capture([
+        captured('process', 'processDigest', 'claude-opus-5-5/medium', 100),
+        captured('process', 'processDigest', 'claude-opus-5-5/medium', 200),
+      ]),
       ['own'],
     )
     expect(out.filter((p) => p.flow === 'processDigest').map((p) => p.promptChars)).toEqual([100, 200])
   })
 
-  it('reads a flow’s own level off a call captured in another case', () => {
+  it('reads a flow’s own setting off a call captured in another case', () => {
     const cases = [
       evalCase('one', [{ flow: 'answerDraft', count: 1 }]),
       evalCase('two', [
@@ -227,60 +274,70 @@ describe('plannedFrom', () => {
     ]
     const out = plannedFrom(
       cases,
-      capture([captured('one', 'answerDraft', 'MEDIUM', 900), captured('two', 'profileIngest', 'MEDIUM', 500)]),
+      capture([captured('one', 'answerDraft', 'claude-opus-5-5/high', 900), captured('two', 'profileIngest', 'claude-opus-5-5/high', 500)]),
       ['own'],
     )
     expect(out.find((p) => p.caseId === 'two' && p.flow === 'answerDraft')).toMatchObject({
-      level: 'MEDIUM',
+      setting: 'claude-opus-5-5/high',
       promptChars: null,
-      assumedLevel: false,
+      assumedSetting: false,
     })
   })
 
-  it('takes an own level from the invocation’s own captured call before another case’s', () => {
+  it('takes an own setting from the invocation’s own captured call before another case’s', () => {
     const cases = [evalCase('one', [{ flow: 'answerDraft', count: 1 }]), evalCase('two', [{ flow: 'answerDraft', count: 1 }])]
     const out = plannedFrom(
       cases,
-      capture([captured('one', 'answerDraft', 'LOW', 900), captured('two', 'answerDraft', 'HIGH', 900)]),
+      capture([captured('one', 'answerDraft', 'claude-opus-5-5/medium', 900), captured('two', 'answerDraft', 'claude-opus-5-5/xhigh', 900)]),
       ['own'],
     )
-    expect(out.map((p) => [p.caseId, p.level])).toEqual([
-      ['one', 'LOW'],
-      ['two', 'HIGH'],
+    expect(out.map((p) => [p.caseId, p.setting])).toEqual([
+      ['one', 'claude-opus-5-5/medium'],
+      ['two', 'claude-opus-5-5/xhigh'],
     ])
   })
 
-  it('plans a flow no captured call reached at HIGH, and says so', () => {
+  it('plans a flow no captured call reached at Opus xhigh, and says so', () => {
     const cases = [
       evalCase('reconcile', [
         { flow: 'profileIngest', count: 1 },
         { flow: 'reconcileFacts', count: 1 },
       ]),
     ]
-    const out = plannedFrom(cases, capture([captured('reconcile', 'profileIngest', 'MEDIUM', 400)]), ['own'])
-    expect(out[1]).toMatchObject({ flow: 'reconcileFacts', level: 'HIGH', promptChars: null, assumedLevel: true })
+    const out = plannedFrom(cases, capture([captured('reconcile', 'profileIngest', 'claude-opus-5-5/high', 400)]), ['own'])
+    expect(out[1]).toMatchObject({ flow: 'reconcileFacts', setting: 'claude-opus-5-5/xhigh', promptChars: null, assumedSetting: true })
     expect(estimate(out, 1, DEFAULT_ASSUMPTIONS, []).assumptions).toContain(
-      'own level not captured for reconcileFacts: priced at HIGH until a measured run says otherwise',
+      'own setting not captured for reconcileFacts: priced at claude-opus-5-5/xhigh until a measured run says otherwise',
     )
   })
 
-  it('uses an explicit level as given', () => {
+  it('takes no own setting off an invocation that made no call', () => {
+    const cases = [evalCase('job', [{ flow: 'jobInterpret', count: 1 }])]
+    const silent: Invocation = { ...captured('job', 'jobInterpret', 'none', 0), calls: [] }
+    expect(plannedFrom(cases, capture([silent]), ['own'])[0]).toMatchObject({
+      setting: 'claude-opus-5-5/xhigh',
+      promptChars: null,
+      assumedSetting: true,
+    })
+  })
+
+  it('uses an explicit setting as given', () => {
     const cases = [
       evalCase('reconcile', [
         { flow: 'profileIngest', count: 1 },
         { flow: 'reconcileFacts', count: 1 },
       ]),
     ]
-    const out = plannedFrom(cases, capture([captured('reconcile', 'profileIngest', 'MEDIUM', 400)]), ['LOW', 'HIGH'])
-    expect(out.map((p) => [p.flow, p.level, p.assumedLevel])).toEqual([
-      ['profileIngest', 'LOW', false],
-      ['reconcileFacts', 'LOW', false],
-      ['profileIngest', 'HIGH', false],
-      ['reconcileFacts', 'HIGH', false],
+    const out = plannedFrom(cases, capture([captured('reconcile', 'profileIngest', 'claude-opus-5-5/high', 400)]), [OPUS_MEDIUM, OPUS_XHIGH])
+    expect(out.map((p) => [p.flow, p.setting, p.assumedSetting])).toEqual([
+      ['profileIngest', 'claude-opus-5-5/medium', false],
+      ['reconcileFacts', 'claude-opus-5-5/medium', false],
+      ['profileIngest', 'claude-opus-5-5/xhigh', false],
+      ['reconcileFacts', 'claude-opus-5-5/xhigh', false],
     ])
   })
 
-  it('plans a flow a scoped sweep does not name at its own level in every pass, and one no captured call reached at HIGH', () => {
+  it('plans a flow a scoped sweep does not name at its own setting in every pass, and one no captured call reached at Opus xhigh', () => {
     const cases = [
       evalCase('process', [
         { flow: 'processDigest', count: 2 },
@@ -294,24 +351,24 @@ describe('plannedFrom', () => {
     const out = plannedFrom(
       cases,
       capture([
-        captured('process', 'processDigest', 'LOW', 100),
-        captured('process', 'processDigest', 'LOW', 200),
-        captured('reconcile', 'profileIngest', 'MEDIUM', 400),
+        captured('process', 'processDigest', 'claude-opus-5-5/medium', 100),
+        captured('process', 'processDigest', 'claude-opus-5-5/medium', 200),
+        captured('reconcile', 'profileIngest', 'claude-opus-5-5/high', 400),
       ]),
-      ['LOW', 'HIGH'],
+      [OPUS_MEDIUM, { model: 'claude-sonnet-5-5', effort: 'high' }],
       ['processSynthesize', 'profileIngest'],
     )
-    expect(out.map((p) => [p.flow, p.level, p.assumedLevel])).toEqual([
-      ['processDigest', 'LOW', false],
-      ['processDigest', 'LOW', false],
-      ['processSynthesize', 'LOW', false],
-      ['processDigest', 'LOW', false],
-      ['processDigest', 'LOW', false],
-      ['processSynthesize', 'HIGH', false],
-      ['profileIngest', 'LOW', false],
-      ['reconcileFacts', 'HIGH', true],
-      ['profileIngest', 'HIGH', false],
-      ['reconcileFacts', 'HIGH', true],
+    expect(out.map((p) => [p.flow, p.setting, p.assumedSetting])).toEqual([
+      ['processDigest', 'claude-opus-5-5/medium', false],
+      ['processDigest', 'claude-opus-5-5/medium', false],
+      ['processSynthesize', 'claude-opus-5-5/medium', false],
+      ['processDigest', 'claude-opus-5-5/medium', false],
+      ['processDigest', 'claude-opus-5-5/medium', false],
+      ['processSynthesize', 'claude-sonnet-5-5/high', false],
+      ['profileIngest', 'claude-opus-5-5/medium', false],
+      ['reconcileFacts', 'claude-opus-5-5/xhigh', true],
+      ['profileIngest', 'claude-sonnet-5-5/high', false],
+      ['reconcileFacts', 'claude-opus-5-5/xhigh', true],
     ])
   })
 
@@ -319,7 +376,7 @@ describe('plannedFrom', () => {
     const cases = [evalCase('job', [{ flow: 'jobInterpret', count: 1 }]), evalCase('take-home', [{ flow: 'takeHomeDigest', count: 2 }])]
     const out = plannedFrom(
       cases,
-      capture([captured('job', 'jobInterpret', 'MEDIUM', 800)], [{ caseId: 'take-home', reason: 'missing /x/brief.txt' }]),
+      capture([captured('job', 'jobInterpret', 'claude-opus-5-5/high', 800)], [{ caseId: 'take-home', reason: 'missing /x/brief.txt' }]),
       ['own'],
     )
     expect(out.map((p) => p.caseId)).toEqual(['job'])
@@ -327,66 +384,59 @@ describe('plannedFrom', () => {
 
   it('refuses a capture with more invocations of a flow than the case’s plan counts', () => {
     const mock = [evalCase('mock', [{ flow: 'mockTurn', count: 1 }])]
-    expect(() =>
-      plannedFrom(mock, capture([captured('mock', 'mockTurn', 'LOW', 10), captured('mock', 'mockTurn', 'LOW', 20)]), ['own']),
-    ).toThrow('case mock: capture made 2 mockTurn invocations but its plan counts 1')
-    expect(() => plannedFrom(mock, capture([captured('mock', 'mockDebrief', 'LOW', 10)]), ['own'])).toThrow(
+    const turn = (flow: FlowName, chars: number) => captured('mock', flow, 'claude-opus-5-5/medium', chars)
+    expect(() => plannedFrom(mock, capture([turn('mockTurn', 10), turn('mockTurn', 20)]), ['own'])).toThrow(
+      'case mock: capture made 2 mockTurn invocations but its plan counts 1',
+    )
+    expect(() => plannedFrom(mock, capture([turn('mockDebrief', 10)]), ['own'])).toThrow(
       'case mock: capture made 1 mockDebrief invocations but its plan counts 0',
     )
   })
 })
 
 describe('assumptionsFrom', () => {
-  it('replaces assumed output with a measured run’s means', () => {
-    const a = assumptionsFrom(results({ answerDraft: { MEDIUM: metrics(3, { input: 1, output: 300, thought: 700 }) } }))
-    expect(a.outputTokens.answerDraft).toBe(300)
-    expect(a.thoughtOverride.answerDraft?.MEDIUM).toBe(700)
+  it('replaces both guesses with a measured run’s mean output, for the setting it was measured at', () => {
+    const a = assumptionsFrom(results({ answerDraft: { 'claude-opus-5-5/high': metrics(3, output(9_000)) } }))
+    expect(a.measuredOutput.answerDraft).toEqual({ 'claude-opus-5-5/high': 9_000 })
+    const e = estimate([planned({ setting: 'claude-opus-5-5/high' }), planned({ setting: 'claude-opus-5-5/medium' })], 1, a, [])
+    expect(e.rows.map((r) => [r.setting, r.outputTokens])).toEqual([
+      ['claude-opus-5-5/high', 9_000],
+      ['claude-opus-5-5/medium', 400 + 3_000],
+    ])
+    expect(e.assumptions).toContain('measured output per call, answer and thinking together: answerDraft claude-opus-5-5/high 9,000')
   })
 
-  it('weights a flow’s measured output by invocations across its levels', () => {
-    const a = assumptionsFrom(
-      results({
-        coverLetter: {
-          LOW: metrics(1, { input: 1, output: 100, thought: 50 }),
-          MEDIUM: metrics(3, { input: 1, output: 300, thought: 9_000 }),
-        },
-      }),
-    )
-    expect(a.outputTokens.coverLetter).toBe(250)
-    expect(a.thoughtOverride.coverLetter).toEqual({ LOW: 50, MEDIUM: 9_000, HIGH: 40_000 })
-    expect(a.outputTokens.answerDraft).toBe(DEFAULT_ASSUMPTIONS.outputTokens.answerDraft)
-  })
-
-  it('keeps a level’s assumptions when every measured call threw', () => {
+  it('keeps a setting’s guesses when every measured call threw', () => {
     const refused = (run: number): Invocation => ({
       caseId: 'letter',
       flow: 'coverLetter',
-      level: 'MEDIUM',
+      setting: 'claude-opus-5-5/high',
       run,
-      calls: [call('MEDIUM', 9_000, { outcome: 'transient' }), call('MEDIUM', 9_000, { role: 'transient-retry', outcome: 'transient' })],
+      calls: [
+        call('claude-opus-5-5/high', 9_000, { outcome: 'transient' }),
+        call('claude-opus-5-5/high', 9_000, { role: 'transient-retry', outcome: 'transient' }),
+      ],
       refused: 'transport',
       corrected: false,
       seconds: 3,
       dropped: {},
     })
-    const a = assumptionsFrom(results({ coverLetter: { MEDIUM: aggregate([refused(1), refused(2), refused(3)], true) } }))
-    expect(a.outputTokens.coverLetter).toBe(900)
-    expect(a.thoughtOverride.coverLetter?.MEDIUM).toBe(20_000)
+    const a = assumptionsFrom(results({ coverLetter: { 'claude-opus-5-5/high': aggregate([refused(1), refused(2), refused(3)], true) } }))
+    expect(a.measuredOutput.coverLetter).toBeUndefined()
+    expect(estimate([planned({ flow: 'coverLetter', setting: 'claude-opus-5-5/high' })], 1, a, []).rows[0].outputTokens).toBe(900 + 20_000)
   })
 
-  it('ignores a level with no invocations, so the figure stays a number', () => {
+  it('ignores a setting with no invocations, so the figure stays a number', () => {
     const a = assumptionsFrom(
       results({
         answerDraft: {
-          LOW: aggregate([], true),
-          MEDIUM: metrics(3, { input: 1, output: 300, thought: 700 }),
-          HIGH: metrics(1, { input: 1, output: 100, thought: 0 }),
+          'claude-opus-5-5/medium': aggregate([], true),
+          'claude-opus-5-5/high': metrics(3, output(700)),
         },
       }),
     )
-    expect(a.outputTokens.answerDraft).toBe(250)
-    expect(a.thoughtOverride.answerDraft).toEqual({ MEDIUM: 700, HIGH: 0 })
-    const e = estimate([planned({ level: 'LOW' })], 1, a, [])
+    expect(a.measuredOutput.answerDraft).toEqual({ 'claude-opus-5-5/high': 700 })
+    const e = estimate([planned({ setting: 'claude-opus-5-5/medium' })], 1, a, [])
     expect(Number.isFinite(e.totalCeilingUsd)).toBe(true)
   })
 })

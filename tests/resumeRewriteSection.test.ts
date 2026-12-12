@@ -231,6 +231,7 @@ describe('RewriteSection — what was accepted', () => {
   }
   it('counts the re-check against the same four, and names the judge', () => {
     expect(recheckLine(accepted.recheck, 'jev')).toBe('Re-checked: 3 of 4, by TypeSafe’s Jev.')
+    expect(recheckLine(accepted.recheck, 'claude')).toBe('Re-checked: 3 of 4, by Anthropic’s Claude.')
     expect(recheckLine(accepted.recheck, 'gemini')).toBe('Re-checked: 3 of 4, by Google’s Gemini.')
   })
   it('lists it with its count and a way to take the words', () => {

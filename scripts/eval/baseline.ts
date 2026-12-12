@@ -16,12 +16,12 @@ export function resultsOf(args: {
 }): Results {
   // Groups come from the invocations that exist, so `aggregate` never sees an empty one (NaN rates).
   const groups: Record<string, Record<string, Invocation[]>> = {}
-  for (const i of args.invocations) ((groups[i.flow] ??= {})[i.level] ??= []).push(i)
+  for (const i of args.invocations) ((groups[i.flow] ??= {})[i.setting] ??= []).push(i)
   const flows: Results['flows'] = {}
-  for (const [flow, levels] of Object.entries(groups)) {
+  for (const [flow, settings] of Object.entries(groups)) {
     flows[flow] = {}
-    for (const [level, invocations] of Object.entries(levels)) {
-      flows[flow][level] = aggregate(invocations, GUARDED.has(flow as FlowName))
+    for (const [setting, invocations] of Object.entries(settings)) {
+      flows[flow][setting] = aggregate(invocations, GUARDED.has(flow as FlowName))
     }
   }
   return { schema: 1, model: args.model, runAt: args.runAt, runs: args.runs, cases: args.cases, skipped: args.skipped, flows }
@@ -39,13 +39,18 @@ export interface Baseline {
   flows: Record<string, Record<string, { value: FlowLevelMetrics; noise: Noise }>>
 }
 
-/** Measurements for later work (Task 5's counters), not guards in code: reported, not gated. */
-export const REPORTED_ONLY: ReadonlySet<string> = new Set(['addsNotExtracted', 'secondLookKept'])
+/**
+ * Measurements, not guards in code: reported, not gated. Task 5's counters, for later work, and
+ * the process digest's stages with a length and without, where more is not worse.
+ */
+export const REPORTED_ONLY: ReadonlySet<string> = new Set(['addsNotExtracted', 'secondLookKept', 'stagesTimed', 'stagesUntimed'])
 
 /**
  * Each gated metric's direction. `dropped.*` stands for every dropped counter not in
  * `REPORTED_ONLY`. `transientRetries` and `refusals.*` are reported, not gated: they measure the
- * day's network as much as the model.
+ * day's network as much as the model. So are `fallbackServed`, which counts the API's refusal
+ * fallback, and the cache counts: no request asks for caching, so they say what the API did.
+ * `tokens.output` holds Claude's thinking too.
  */
 export const GATED: Readonly<Record<string, 'higher' | 'lower'>> = {
   firstAttemptGuardPass: 'higher',
@@ -57,10 +62,9 @@ export const GATED: Readonly<Record<string, 'higher' | 'lower'>> = {
   secondsP95: 'lower',
   'tokens.input': 'lower',
   'tokens.output': 'lower',
-  'tokens.thought': 'lower',
 }
 
-/** The gated metrics of one flow × level, by name, in `GATED`'s order. */
+/** The gated metrics of one flow × setting, by name, in `GATED`'s order. */
 function gatedOf(m: FlowLevelMetrics): [string, number | null][] {
   return [
     ['firstAttemptGuardPass', m.firstAttemptGuardPass],
@@ -74,7 +78,6 @@ function gatedOf(m: FlowLevelMetrics): [string, number | null][] {
     ['secondsP95', m.secondsP95],
     ['tokens.input', m.tokens.input],
     ['tokens.output', m.tokens.output],
-    ['tokens.thought', m.tokens.thought],
   ]
 }
 
@@ -102,23 +105,25 @@ function meanOf(a: FlowLevelMetrics, b: FlowLevelMetrics): FlowLevelMetrics {
     refusals,
     schemaRetryRate: mean(a.schemaRetryRate, b.schemaRetryRate),
     transientRetries: mean(a.transientRetries, b.transientRetries),
+    fallbackServed: mean(a.fallbackServed, b.fallbackServed),
     dropped,
     secondsP50: mean(a.secondsP50, b.secondsP50),
     secondsP95: mean(a.secondsP95, b.secondsP95),
     tokens: {
       input: mean(a.tokens.input, b.tokens.input),
       output: mean(a.tokens.output, b.tokens.output),
-      thought: mean(a.tokens.thought, b.tokens.thought),
+      cacheRead: mean(a.tokens.cacheRead, b.tokens.cacheRead),
+      cacheWrite: mean(a.tokens.cacheWrite, b.tokens.cacheWrite),
     },
   }
 }
 
 const pairsOf = (r: Results): string[] =>
-  Object.entries(r.flows).flatMap(([flow, levels]) => Object.keys(levels).map((level) => `${flow} ${level}`))
+  Object.entries(r.flows).flatMap(([flow, settings]) => Object.keys(settings).map((setting) => `${flow} ${setting}`))
 
 /**
- * Absolute floors under the 10% one, which alone is too tight near zero: a baseline of 0 thought
- * tokens would fail a run on any thought at all, and a 0.2 s call would fail on a 20 ms change.
+ * Absolute floors under the 10% one, which alone is too tight near zero: a baseline of a few output
+ * tokens would fail a run on a few more, and a 0.2 s call would fail on a 20 ms change.
  */
 export const SECONDS_FLOOR = 0.5
 export const TOKENS_FLOOR = 50
@@ -140,16 +145,16 @@ export function writeBaseline(a: Results, b: Results): Baseline | { error: strin
   const onlyB = pairsB.filter((p) => !pairsA.includes(p))
   if (onlyA.length > 0 || onlyB.length > 0) {
     return {
-      error: `the two runs cover different flows × levels (only in the first: ${onlyA.join(', ') || 'none'}; only in the second: ${onlyB.join(', ') || 'none'})`,
+      error: `the two runs cover different flows × settings (only in the first: ${onlyA.join(', ') || 'none'}; only in the second: ${onlyB.join(', ') || 'none'})`,
     }
   }
   const flows: Baseline['flows'] = {}
-  for (const [flow, levels] of Object.entries(a.flows)) {
+  for (const [flow, settings] of Object.entries(a.flows)) {
     flows[flow] = {}
-    for (const [level, x] of Object.entries(levels)) {
-      const y = b.flows[flow][level]
+    for (const [setting, x] of Object.entries(settings)) {
+      const y = b.flows[flow][setting]
       if (x.invocations !== y.invocations) {
-        return { error: `the two runs differ in invocations for ${flow} ${level} (${x.invocations}, ${y.invocations})` }
+        return { error: `the two runs differ in invocations for ${flow} ${setting} (${x.invocations}, ${y.invocations})` }
       }
       const value = meanOf(x, y)
       const xs = new Map(gatedOf(x))
@@ -164,7 +169,7 @@ export function writeBaseline(a: Results, b: Results): Baseline | { error: strin
             : 1 / value.invocations
         noise[metric] = Math.max(Math.abs((xs.get(metric) ?? 0) - (ys.get(metric) ?? 0)), floor)
       }
-      flows[flow][level] = { value, noise }
+      flows[flow][setting] = { value, noise }
     }
   }
   return { schema: 1, model: a.model, from: [a.runAt, b.runAt], runs: a.runs, flows }
@@ -172,7 +177,7 @@ export function writeBaseline(a: Results, b: Results): Baseline | { error: strin
 
 export interface CompareRow {
   flow: string
-  level: string
+  setting: string
   metric: string
   baseline: number | null
   value: number | null
@@ -206,46 +211,46 @@ function verdictOf(metric: string, baseline: number | null | undefined, value: n
 }
 
 /**
- * One row per gated metric of each flow × level the run covers. A flow × level or metric the
+ * One row per gated metric of each flow × setting the run covers. A flow × setting or metric the
  * baseline lacks is `'new'`; a run on another model is still compared, and its first row says so.
  * Less evidence than the baseline's is `'missing'` and counted in `missing`: fewer runs (a row
- * after the model row), fewer invocations in a flow × level, a baseline gated metric the run's same
- * flow × level no longer reports, or a baseline flow × level the run lacks (a coverage row); more
+ * after the model row), fewer invocations in a flow × setting, a baseline gated metric the run's same
+ * flow × setting no longer reports, or a baseline flow × setting the run lacks (a coverage row); more
  * is `'new'`. None of these fails by itself — a run filtered by flow or case covers less on
  * purpose — so the caller decides what a gap in an unfiltered run means.
  */
 export function compare(results: Results, baseline: Baseline): { pass: boolean; rows: CompareRow[]; missing: number } {
   const rows: CompareRow[] = []
   if (results.model !== baseline.model) {
-    rows.push({ flow: '', level: '', metric: 'model', baseline: null, value: null, noise: 0, verdict: 'new' })
+    rows.push({ flow: '', setting: '', metric: 'model', baseline: null, value: null, noise: 0, verdict: 'new' })
   }
   if (results.runs !== baseline.runs) {
     const verdict = results.runs < baseline.runs ? 'missing' : 'new'
-    rows.push({ flow: '', level: '', metric: 'runs', baseline: baseline.runs, value: results.runs, noise: 0, verdict })
+    rows.push({ flow: '', setting: '', metric: 'runs', baseline: baseline.runs, value: results.runs, noise: 0, verdict })
   }
-  for (const [flow, levels] of Object.entries(results.flows)) {
-    for (const [level, metrics] of Object.entries(levels)) {
-      const known = baseline.flows[flow]?.[level]
+  for (const [flow, settings] of Object.entries(results.flows)) {
+    for (const [setting, metrics] of Object.entries(settings)) {
+      const known = baseline.flows[flow]?.[setting]
       if (known && metrics.invocations !== known.value.invocations) {
         const verdict = metrics.invocations < known.value.invocations ? 'missing' : 'new'
-        rows.push({ flow, level, metric: 'invocations', baseline: known.value.invocations, value: metrics.invocations, noise: 0, verdict })
+        rows.push({ flow, setting, metric: 'invocations', baseline: known.value.invocations, value: metrics.invocations, noise: 0, verdict })
       }
       const was = new Map(known ? gatedOf(known.value) : [])
       const now = gatedOf(metrics)
       for (const [metric, value] of now) {
         const noise = known?.noise[metric] ?? 0
-        rows.push({ flow, level, metric, baseline: was.get(metric) ?? null, value, noise, verdict: verdictOf(metric, was.get(metric), value, noise) })
+        rows.push({ flow, setting, metric, baseline: was.get(metric) ?? null, value, noise, verdict: verdictOf(metric, was.get(metric), value, noise) })
       }
       for (const [metric, baseline] of was) {
         if (now.some(([m]) => m === metric)) continue
-        rows.push({ flow, level, metric, baseline, value: null, noise: known?.noise[metric] ?? 0, verdict: 'missing' })
+        rows.push({ flow, setting, metric, baseline, value: null, noise: known?.noise[metric] ?? 0, verdict: 'missing' })
       }
     }
   }
-  for (const [flow, levels] of Object.entries(baseline.flows)) {
-    for (const level of Object.keys(levels)) {
-      if (results.flows[flow]?.[level]) continue
-      rows.push({ flow, level, metric: 'coverage', baseline: null, value: null, noise: 0, verdict: 'missing' })
+  for (const [flow, settings] of Object.entries(baseline.flows)) {
+    for (const setting of Object.keys(settings)) {
+      if (results.flows[flow]?.[setting]) continue
+      rows.push({ flow, setting, metric: 'coverage', baseline: null, value: null, noise: 0, verdict: 'missing' })
     }
   }
   return { pass: rows.every((r) => r.verdict !== 'fail'), rows, missing: rows.filter((r) => r.verdict === 'missing').length }
@@ -260,15 +265,15 @@ const RATES = ['firstAttemptGuardPass', 'correctionRate', 'refusalRate'] as cons
  * tokens and `dropped.*` have no upper bound, so they are never listed.
  * Nor is `schemaRetryRate`: it is a count of retry calls per invocation, not a share, so it can pass 1.
  */
-export function deafMetrics(baseline: Baseline): { flow: string; level: string; metric: string; value: number; noise: number }[] {
-  const deaf: { flow: string; level: string; metric: string; value: number; noise: number }[] = []
-  for (const [flow, levels] of Object.entries(baseline.flows)) {
-    for (const [level, { value: m, noise }] of Object.entries(levels)) {
+export function deafMetrics(baseline: Baseline): { flow: string; setting: string; metric: string; value: number; noise: number }[] {
+  const deaf: { flow: string; setting: string; metric: string; value: number; noise: number }[] = []
+  for (const [flow, settings] of Object.entries(baseline.flows)) {
+    for (const [setting, { value: m, noise }] of Object.entries(settings)) {
       for (const metric of RATES) {
         const value = m[metric]
         if (value === null) continue
         const wide = directionOf(metric) === 'higher' ? value - noise[metric] <= EPSILON : value + noise[metric] >= 1 - EPSILON
-        if (wide) deaf.push({ flow, level, metric, value, noise: noise[metric] })
+        if (wide) deaf.push({ flow, setting, metric, value, noise: noise[metric] })
       }
     }
   }

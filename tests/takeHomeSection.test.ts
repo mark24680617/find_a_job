@@ -124,7 +124,7 @@ describe('TakeHomeSection — not planned', () => {
       'Reads the brief, searches for what people report about Marram Systems’s take-home, and lays out a plan inside its limits.',
     )
     expect(out).toContain('Plan the take-home')
-    expect(out).toContain('Takes about a minute.')
+    expect(out).toContain('Takes 1–2 minutes.')
     expect(out).not.toContain('disabled=""')
   })
 
@@ -159,12 +159,12 @@ describe('TakeHomeSection — not planned', () => {
 })
 
 describe('TakeHomeSection — planning', () => {
-  it('gives the button over to the wait, and says how long a minute is', () => {
+  it('gives the button over to the wait, and says how long it usually takes', () => {
     const out = html({ lock: 'planning' })
     expect(out).not.toContain('Plan the take-home')
     expect(out).toContain('role="status"')
     expect(out).toContain('Starting the searches…')
-    expect(out).toContain('Usually takes 30–60 seconds.')
+    expect(out).toContain('Usually takes 1–2 minutes.')
   })
 })
 

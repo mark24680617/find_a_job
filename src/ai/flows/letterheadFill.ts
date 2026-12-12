@@ -1,4 +1,4 @@
-import { generateStructured, type GenerateCall, type ThinkingLevel } from '@/ai/genkit'
+import { type ClaudeSetting, generateStructured, type StructuredCall } from '@/ai/model'
 import {
   buildLetterheadFillPrompt,
   type LetterheadFillPromptInput,
@@ -9,11 +9,14 @@ import { inSource, normalizeWs, QUOTE_CAP, unescapeTags } from '@/lib/research/q
 import type { Fact, Letterhead } from '@/lib/types'
 
 /**
- * Five fields are copied out of two documents that either state them or do not. It is set to LOW
- * because the 2026-09-14 evaluation found no measurable gain from thinking here
+ * Five fields are copied out of two documents that either state them or do not. It was set to LOW
+ * on Gemini because the 2026-09-14 evaluation found no measurable gain from thinking here
  * (docs/notes/deps.md, "Thinking levels per flow — evaluated 2026-09-14").
+ *
+ * On Claude it runs at Opus `medium`, kept there by measurement (docs/notes/deps.md, "Claude
+ * settings per flow — measured 2026-12-10").
  */
-const THINKING_LEVEL: ThinkingLevel = 'LOW'
+const SETTING: ClaudeSetting = { model: 'claude-opus-5-5', effort: 'medium' }
 
 export type LetterheadFillInput = LetterheadFillPromptInput
 
@@ -78,11 +81,11 @@ function verified(
  */
 export async function runLetterheadFill(
   input: LetterheadFillInput,
-  generate?: GenerateCall,
+  generate?: StructuredCall,
 ): Promise<FilledLetterhead> {
   const { system, parts } = buildLetterheadFillPrompt(input)
   const out = await generateStructured(
-    { parts, system, schema: LetterheadFillOutSchema, thinkingLevel: THINKING_LEVEL },
+    { parts, system, schema: LetterheadFillOutSchema, setting: SETTING },
     generate,
   )
 

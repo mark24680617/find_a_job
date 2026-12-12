@@ -52,6 +52,7 @@ vi.mock('@/adapters', () => {
 import { GET, POST } from '@/app/api/applications/route'
 import { DELETE, GET as GET_ONE, PATCH } from '@/app/api/applications/[id]/route'
 import { FetchBlockedError } from '@/adapters'
+import { FlowOutputError } from '@/ai/model'
 
 const parsed: ParsedJob = {
   company: 'Parsed Co',
@@ -201,6 +202,16 @@ describe('POST /api/applications — from pasted text', () => {
     requireUser.mockResolvedValue(new Response('{"error":"unauthenticated"}', { status: 401 }))
     expect((await POST(post({ jdText: 'x' }))).status).toBe(401)
     expect(runJobInterpret).not.toHaveBeenCalled()
+    expect(createApplication).not.toHaveBeenCalled()
+  })
+
+  // Not a 500, whose logged `cause` chain carries the SDK's error and a fragment of the answer; and
+  // no `needPaste`, so the UI does not mistake it for a blocked fetch.
+  it('turns a flow that failed twice into a 422 with its message, creating nothing', async () => {
+    runJobInterpret.mockRejectedValue(new FlowOutputError('generateStructured failed after one retry (HTTP 529)'))
+    const res = await POST(post({ jdText: 'Pasted JD.' }))
+    expect(res.status).toBe(422)
+    await expect(res.json()).resolves.toEqual({ error: 'generateStructured failed after one retry (HTTP 529)' })
     expect(createApplication).not.toHaveBeenCalled()
   })
 })

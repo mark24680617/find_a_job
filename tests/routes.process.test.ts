@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Application, ProcessMap } from '@/lib/types'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 
 // The pipeline with every seam faked: the three flows, the two APIs, the page reader, the
 // redirect resolver, and the db. Under test is the orchestration — what runs, what is
@@ -52,7 +52,13 @@ beforeEach(() => {
   searchReddit.mockResolvedValue([{ url: 'https://www.reddit.com/r/x/comments/1/marram/', title: 'Marram interview', snippet: 'Marram' }])
   searchHackerNews.mockResolvedValue([])
   readSource.mockResolvedValue({ text: 'The loop is a recruiter screen then a take-home. '.repeat(30) })
-  runProcessDigest.mockResolvedValue({ takeaways: ['Recruiter screen first'], questionsReported: [], quotes: ['recruiter screen then a take-home'], firstHand: true })
+  runProcessDigest.mockResolvedValue({
+    takeaways: ['Recruiter screen first'],
+    stages: [{ name: 'Recruiter screen', duration: '30 minutes', covers: 'background and salary band' }],
+    questionsReported: [],
+    quotes: ['recruiter screen then a take-home'],
+    firstHand: true,
+  })
   runProcessSynthesize.mockResolvedValue(synthesized)
 })
 
@@ -127,6 +133,9 @@ describe('POST /api/applications/[id]/process — the pipeline', () => {
     expect(input.sourceIds).toEqual(['s1'])
     expect(input.notes).toEqual([{ sourceIds: ['s1'], text: 'The recruiter screen comes first.' }])
     expect(input.digests[0].sourceId).toBe('s1')
+    // The stages go to the synthesis, which draws the loop from the digests alone; the stored
+    // guide above never carries them.
+    expect(input.digests[0].stages).toEqual([{ name: 'Recruiter screen', duration: '30 minutes', covers: 'background and salary band' }])
     expect(input.grounded).toBe(true)
     expect(input.jobSummary).toContain('Company: Marram Systems')
     expect(input.jdExcerpt.length).toBeLessThanOrEqual(3000)

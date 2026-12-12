@@ -1,5 +1,6 @@
 import type { Part } from '@/ai/genkit'
 import { untrustedBlock, untrustedOrNone } from '@/ai/prompts/untrusted'
+import type { ProcessDigestOut } from '@/ai/schemas'
 import type { RoleFamily } from '@/lib/research/roleFamily'
 
 /**
@@ -56,6 +57,8 @@ export interface EvidenceNote {
 export interface EvidenceDigest {
   sourceId: string
   takeaways: string[]
+  /** As the digest gave them: its length and contents, or null where the write-up gives none. */
+  stages: ProcessDigestOut['stages']
   questionsReported: string[]
   quotes: string[]
 }
@@ -83,7 +86,12 @@ const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' :
  * failed (`gatherEvidence`); the community searches and the reads run either way, so the flag
  * says nothing about whether there are reports. The sentence is computed from what was actually
  * handed over, so the model is told the basis instead of being asked to work it out from a flag.
- * `withNothing` is each flow's own account of a run that found nothing, said only then.
+ * `withNothing` is each flow's own account of a run that found nothing, said only then. Where
+ * reports were found the line no longer says whether web search ran: rule 5 has the caveats
+ * repeat this line, so on Claude maps and guides told the candidate "web search was unavailable
+ * for this run", judged a harm in two blind judgings (docs/notes/deps.md, "The web-search caveat
+ * (2026-12-10)"), and the page already says when the web could not be reached. Only a run that
+ * found nothing says it, because there it is why nothing was found.
  */
 export function evidenceBasis(
   evidence: { grounded: boolean; notes: readonly unknown[]; digests: readonly unknown[] },
@@ -95,8 +103,36 @@ export function evidenceBasis(
     ...(evidence.digests.length > 0 ? [`${count(evidence.digests.length, 'write-up')} read in full`] : []),
   ]
   return found.length > 0
-    ? `What the evidence rests on: ${search}; the evidence is ${found.join(' and ')}.`
+    ? `What the evidence rests on: the evidence is ${found.join(' and ')}.`
     : `What the evidence rests on: ${search}, and no reports were found, so ${withNothing}.`
+}
+
+/**
+ * The most of a stage's name, length or contents a `stage:` line prints, in characters. They are
+ * model output read from a third party's page, and the schema bounds none of them, since a
+ * `.max()` there would turn a long field into a schema failure and a retry. Unbounded, a
+ * write-up that induced a very long one would be paid for again in every synthesis that reads
+ * it. The longest `covers` in the eval ran to 472 characters.
+ */
+const STAGE_FIELD_MAX = 600
+
+/**
+ * Digest text on one line, so a line break in it cannot forge a `Digest of …:`, `stage:` or
+ * `quote: "…"` line of its own inside the block: every run of whitespace or control characters
+ * becomes one space. Control characters as well as `\s`, which misses NEL (U+0085) and the
+ * separators U+001C–U+001E that Unicode counts as line breaks. Its tags are escaped with the whole
+ * block's.
+ */
+const oneLine = (text: string): string => text.replace(/[\s\p{Cc}]+/gu, ' ').trim()
+
+/**
+ * A stage field as its `stage:` line prints it: on one line (`oneLine`), and cut to
+ * STAGE_FIELD_MAX characters by code point, with "…" after the cut. Takeaways and reported
+ * questions are put on one line too, but not cut.
+ */
+function stageField(text: string): string {
+  const chars = Array.from(oneLine(text))
+  return chars.length > STAGE_FIELD_MAX ? `${chars.slice(0, STAGE_FIELD_MAX).join('')}…` : chars.join('')
 }
 
 export function buildProcessSynthesizePrompt(input: ProcessSynthesizePromptInput): { system: string; parts: Part[] } {
@@ -107,8 +143,12 @@ export function buildProcessSynthesizePrompt(input: ProcessSynthesizePromptInput
     .map((d) =>
       [
         `Digest of ${d.sourceId}:`,
-        ...d.takeaways.map((t) => `- ${t}`),
-        ...(d.questionsReported.length > 0 ? [`questions reported: ${d.questionsReported.join(' | ')}`] : []),
+        ...d.takeaways.map((t) => `- ${oneLine(t)}`),
+        ...d.stages.map((st) => {
+          const [name, duration, covers] = [st.name, st.duration ?? '', st.covers ?? ''].map(stageField)
+          return `stage: ${name}${duration ? ` (${duration})` : ''}${covers ? `: ${covers}` : ''}`
+        }),
+        ...(d.questionsReported.length > 0 ? [`questions reported: ${d.questionsReported.map(oneLine).join(' | ')}`] : []),
         ...d.quotes.map((q) => `quote: "${q}"`),
       ].join('\n'),
     )

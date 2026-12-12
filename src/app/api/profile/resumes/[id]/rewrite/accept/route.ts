@@ -1,5 +1,5 @@
-import { judgeWithGemini } from '@/ai/flows/judgeFallback'
-import { FlowOutputError } from '@/ai/genkit'
+import { judgeWithModel } from '@/ai/flows/judgeFallback'
+import { FlowOutputError } from '@/ai/model'
 import { askNouls, JevError } from '@/ai/jev'
 import type { BulletRewriteOut } from '@/ai/schemas'
 import { requireUser } from '@/lib/auth'
@@ -26,10 +26,10 @@ import type { AcceptedRewrite } from '@/lib/types'
 // the one it replaced.
 //
 // The re-judge is a model call, and no model call on this feature sits outside the meter — four
-// Nouls on the JEV path, one LOW Gemini call on the fallback. It costs one `rewrite` unit, taken
+// Nouls on the JEV path, one model call on the fallback. It costs one `rewrite` unit, taken
 // after the live-bank check (so a proposal the bank has invalidated costs nothing) and before the
 // judge (so the permit is in front of the spending, as everywhere else). The kill switch applies
-// for the same reason: on the JEV-unavailable path this is a Gemini call, and a kill switch that
+// for the same reason: on the JEV-unavailable path this is a model call, and a kill switch that
 // leaves one reachable is not a kill switch.
 
 type Ctx = { params: Promise<{ id: string }> }
@@ -167,7 +167,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   try {
     recheck = await judgeBullets([{ ...bullet, text: body.text }], before.entries, {
       askNouls,
-      fallback: judgeWithGemini,
+      fallback: judgeWithModel,
     })
   } catch (error) {
     // A JEV 422 is our bug in a question shape rather than a vendor outage, so it never falls

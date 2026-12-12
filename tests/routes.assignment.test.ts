@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { FetchBlockedError } from '@/adapters/types'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { MAX_BRIEF_CHARS, MAX_PDF_BYTES } from '@/lib/assignment'
 import type { Application, Assignment, InterviewRound } from '@/lib/types'
 

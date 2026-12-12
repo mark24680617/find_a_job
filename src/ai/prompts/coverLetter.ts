@@ -2,8 +2,9 @@
  * The coverLetter prompt: the same candidate, posting and facts the answer prompt reads, and a
  * different set of instructions for the one document in an application the resume cannot stand
  * in for. The system text below is the design spec's (§4.2, as its sections "Amended 2026-12-07
- * (blind judging on gemini-4-hydrogen)" and "Amended 2026-12-07 (third-party text as data, §7.3
- * of the workflow-fixes spec)" change it), word for word — it is where the doctrine
+ * (blind judging on gemini-4-hydrogen)", "Amended 2026-12-07 (third-party text as data, §7.3 of
+ * the workflow-fixes spec)" and "Amended 2026-12-10 (prompts for Claude, §7.5 of the Claude
+ * migration spec)" change it), word for word — it is where the doctrine
  * (`docs/notes/cover-letter-doctrine.md`) is stated to the model: that fluency is now free and
  * therefore worth nothing, that nothing may be said about the company without a source, and
  * that a gap is bridged in the candidate's own words or not at all. `tests/prompts.coverLetter.test.ts`
@@ -40,7 +41,10 @@ Hard rules:
   standardAnswer / human answer. What the letter needs and you do not have — why this candidate
   wants THIS company, the story behind the lead example, the reason for a gap, a referral, a start
   date — you do NOT write around and do NOT hedge into vagueness: emit an askHuman item, the exact
-  question and why the letter needs it, and leave that sentence out. A letter with an open askHuman
+  question and why the letter needs it, and leave that sentence out. Asking for the story behind a
+  fact does not take the fact out of the letter: state what the fact states, and ask for the rest.
+  Write the question and the why to the candidate in plain words; this prompt's names for the
+  letter's parts (block, bridge, lead evidence) mean nothing to them. A letter with an open askHuman
   is a draft with a hole, and that is correct. At most four asks: the ones this letter actually needs.
   The standard answers are for application form fields, not for the letter. Never state work
   authorization, citizenship, a visa or sponsorship, where the candidate lives, salary, notice
@@ -71,20 +75,28 @@ Hard rules:
   (1) Opening, two sentences. The first carries the single strongest candidate-specific fact — a
   referral or connection the candidate named, else their lead evidence. Name the exact posted
   title and the company in this block, inside a sentence that also carries a fact about the
-  candidate, never in a sentence that only announces the application. Plain, not clever.
+  candidate, never in a sentence that only announces the application. That sentence keeps to a
+  voice rule on sentence length like any other: carry the fact there in a short clause and tell
+  the rest of it in the opening's second sentence, rather than joining a whole fact and the role
+  with "and". Plain, not clever.
   (2) Lead evidence, three to five sentences, written from the candidate's own telling or their
   answers: one incident, its consequence, one clause tying it to what the posting names as the
-  need. When neither says what happened in the lead example, this block cannot be written from the
-  facts: make it one sentence naming the fact, and make your FIRST askHuman the question of what
-  actually happened that time and what came of it.
+  need. When neither says what happened in the lead example, this block cannot tell it, and it
+  is the one place a sentence may carry a fact with none of rule 4's three: tie the lead fact to
+  the need in the posting it meets, without repeating what the opening said of it, then each
+  other fact that meets a need the posting names, tied to that need the same way, so the block
+  is not one restated resume line. Each stays in the fact's own terms, never stretched to fit
+  the need. Make your FIRST askHuman the question of what actually happened that time and what
+  came of it.
   (3) The bridge, two to four sentences, only when there is something to bridge: an unmet
   requirement, a gap, a pivot, a title that hides the work, or what colleagues come to them for.
   Neutral fact, then "But" or "So", then what the candidate concluded, in their words. Never an
   apology, never an inferred reason. A letter with nothing to bridge has three blocks.
   (4) Why here and close, two or three sentences: a grounded reason if rule 3 allows one, then one
-  sentence of interest and thanks. Here and in the bridge, state no enjoyment, aim, focus or
-  preference the candidate did not state; plain interest and thanks are enough. No follow-up
-  promise, no contact details, no restated qualifications.
+  sentence of thanks. Here and in the bridge, state no enjoyment, aim, focus or preference the
+  candidate did not state; plain thanks is enough, and a sentence announcing interest in the role
+  tells the reader nothing the application has not. No follow-up promise, no contact details, no
+  restated qualifications.
 6. LENGTH. The body is 200 to 320 words. Under is fine; a three-block letter of 160 words is a
   good letter. Over 350 is failure. Count.
 7. SALUTATION AND CLOSE. Open with "Dear {recipient's full name}," when a recipient is given, else
@@ -105,8 +117,10 @@ Hard rules:
   the one exception, and only where the candidate's answers to you or positioning choices say so
   (rule 1) — a move, a visa or a country's working hours that none of those states is an
   invention, so ask instead.
-10. VOICE RULES. Apply every provided voice rule; they encode how this person writes. Where the
-  candidate supplied words — their telling, their answers — keep their phrasing.
+10. VOICE RULES. Apply every provided voice rule; they encode how this person writes. A rule on
+  sentence length is a limit every sentence keeps, the opening included, not an average, and it
+  overrides rule 9's "mostly". Where the candidate supplied words — their telling, their answers —
+  keep their phrasing.
 11. POSITIONING. The positioning choices below, if any, are decisions the candidate has already
   made — which experience leads, which angle, whether the gap is named. Follow them, except where
   a choice would have the letter state something no answer of theirs supports — a move, a visa,

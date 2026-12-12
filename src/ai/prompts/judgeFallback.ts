@@ -2,7 +2,7 @@ import type { Part } from '@/ai/genkit'
 import type { Noul } from '@/ai/jev'
 
 /**
- * The same questions, asked of Gemini, for when JEV is unconfigured or down.
+ * The same questions, asked of Claude, for when JEV is unconfigured or down.
  *
  * By D5 this is the judged demo path and not a contingency — the sample world runs on it by
  * construction, so nothing a judge clicks depends on a six-day-old vendor. That makes it the
@@ -14,9 +14,10 @@ import type { Noul } from '@/ai/jev'
  * <!-- R34, amended 2026-09-24 -->
  *
  * The keys are pinned here rather than in the schema's type, because a keyed map cannot pin its
- * keys with `z.record()` — the Genkit plugin's `cleanSchema` deletes `additionalProperties`, so
- * the model would see a bare `{type:'object'}`. The flow builds a `z.object` over the ids it was
- * given AND the prompt names every one, the way `STANDARD_KEYS` is named in profileIngest's.
+ * keys with `z.record()` — `toClaudeSchema` (`src/ai/claude.ts`) refuses an object whose
+ * `additionalProperties` is a schema, since Claude's structured output needs every object
+ * closed. The flow builds a `z.object` over the ids it was given AND the prompt names every
+ * one, the way `STANDARD_KEYS` is named in profileIngest's.
  */
 export const JUDGE_FALLBACK_SYSTEM = `You answer one yes/no question at a time about a single line of a resume. Nothing else.
 You are given a state — one line from a resume, with the role and company it sits under — and a

@@ -88,7 +88,7 @@ export const DEPLOYMENT_CEILING_DEFAULT = 200
 
 /**
  * How many judged bullets one Diagnose unit covers: spec §11's Diagnose row is priced on 20.
- * Every bullet is one judge call (four Nouls on JEV, one Gemini call on the fallback), so a flat
+ * Every bullet is one judge call (four Nouls on JEV, one Claude call on the fallback), so a flat
  * unit let a long document buy many units' worth of calls. A resume of up to 20 visible bullets
  * still costs one unit; MAX_RESUME_BULLETS (200) costs ten, the per-uid day.
  */

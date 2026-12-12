@@ -18,7 +18,7 @@ vi.mock('@/lib/apiFetch', () => ({
   ApiError: class ApiError extends Error {},
 }))
 
-import { ReviewPane, storyNoteFor } from '@/components/review/ReviewPane'
+import { ReviewPane, draftStagesFor, storyNoteFor } from '@/components/review/ReviewPane'
 
 const question = (over: Partial<Question> = {}): Question => ({
   q: 'Describe a backend system you designed end to end.',
@@ -157,6 +157,30 @@ describe('storyNoteFor — what the pane says a learned story did', () => {
   it('says nothing new when nothing was read from it, or the count is missing', () => {
     expect(storyNoteFor(0, 0)).toBe('Story saved — nothing new to learn from it.')
     expect(storyNoteFor(0, undefined)).toBe('Story saved — nothing new to learn from it.')
+  })
+})
+
+describe('the draft wait, on each path', () => {
+  // The claim check runs after the draft, and a new story is read into the profile before the
+  // draft is written (draft/route.ts), so on that path the check cannot start before both have
+  // ended. The fastest of each, measured on Claude (docs/notes/deps.md, "Waits on Claude"): a
+  // story read 12.8 s, a draft with a story 13.0 s, a plain draft 6.9 s, a letter 38.4 s.
+  const checkAt = (stages: readonly { at: number; text: string }[]) =>
+    stages.find((s) => s.text === 'Checking every claim against your facts…')?.at
+
+  it('does not narrate the claim check before the fastest new-story path could reach it', () => {
+    expect(checkAt(draftStagesFor({ letter: false, newStory: true }))).toBeGreaterThanOrEqual(12_800 + 13_000)
+  })
+
+  it('keeps a plain draft on its own, shorter clock', () => {
+    const at = checkAt(draftStagesFor({ letter: false, newStory: false }))
+    expect(at).toBeGreaterThanOrEqual(6_900)
+    expect(at).toBeLessThan(12_800 + 13_000)
+  })
+
+  it('keeps a letter on the letter clock, which already clears a new story', () => {
+    expect(checkAt(draftStagesFor({ letter: true, newStory: false }))).toBeGreaterThanOrEqual(38_400)
+    expect(checkAt(draftStagesFor({ letter: true, newStory: true }))).toBeGreaterThanOrEqual(12_800 + 38_400)
   })
 })
 

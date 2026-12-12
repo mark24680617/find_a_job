@@ -1,5 +1,5 @@
 /**
- * Job descriptions arrive as HTML from every source, and Gemini reads them as text. No
+ * Job descriptions arrive as HTML from every source, and Claude reads them as text. No
  * parser dependency: postings are simple documents, and a regex pass that drops the
  * non-content elements first is enough. Nothing here touches the DOM, so it runs
  * server-side and in tests unchanged.

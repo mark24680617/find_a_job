@@ -1,21 +1,30 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import Anthropic from '@anthropic-ai/sdk'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { GenerateResponse, GenerationBlockedError, GenkitError, z } from 'genkit'
-import { generateStructured, type GenerateCall } from '@/ai/genkit'
+import { z } from 'genkit'
+import { callClaude, ModelStop, type ClaudeModel, type ClaudeSetting, type ModelUsage } from '@/ai/claude'
+import { generateStructured, type StructuredCall } from '@/ai/model'
 import { runCommand } from '../scripts/eval/command'
 import type { FlowName } from '../scripts/eval/metrics'
 import { refusingGenerate } from '../scripts/eval/recorder'
 import type { EvalCase } from '../scripts/eval/runner'
+import { answer as modelAnswer } from './fixtures/modelAnswer'
 
 const SENTINEL = 'SENTINEL-OUTPUT'
 const KEYED = 'AIzaFICTIONAL-not-a-key'
+const ANTHROPIC_KEYED = 'sk-ant-api03-FICTIONAL-not-a-key'
+const NOT_CLAUDE =
+  "model: not a Claude run: a file from before the move to Claude is keyed by thinking level, and is read beside a Claude run's, never compared with it or estimated from"
+const COST = (usd: string) => `cost: at least $${usd} at each requested model's prices (a call that throws records no tokens)`
+/** What the stop added beyond the usage reports it read, over how many calls. */
+const ASSUMED = (usd: string, calls: number) => `plus $${usd} assumed for ${calls} calls billed beyond what their usage report shows`
 const NEEDS_APPROVAL = 'a paid run needs --approve <usd>: run --dry-run first and approve its ceiling'
 const NOT_A_NUMBER = "the estimate's ceiling is not a number: nothing was run"
-/** Every name the Gemini plugin takes a key from. */
-const KEY_NAMES = ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_API_KEY']
+/** Every name a call could take a key from: Claude's, and the three the Gemini plugin reads. */
+const KEY_NAMES = ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_API_KEY']
 
 let root: string
 let lines: string[]
@@ -40,23 +49,24 @@ const paid = ['--approve', '100', '--runs', '1']
 const approved = [...paid, '--out', 'evals/out/run']
 
 const Word = z.object({ word: z.string() })
-/** One structured call at LOW; a retry, should one happen, does not pause. */
-const sayWord = (generate: GenerateCall) =>
-  generateStructured({ parts: [{ text: 'Say a word.' }], schema: Word, thinkingLevel: 'LOW' }, generate, async () => {})
+/** One structured call at `setting`, Opus medium unless named; a retry, should one happen, does not pause. */
+const sayWordAt = (setting: ClaudeSetting) => (generate: StructuredCall) =>
+  generateStructured({ parts: [{ text: 'Say a word.' }], schema: Word, setting }, generate, async () => {})
+const sayWord = sayWordAt({ model: 'claude-opus-5-5', effort: 'medium' })
 
-const usage = (output: number) => ({
-  usageMetadata: { promptTokenCount: 10, candidatesTokenCount: output, thoughtsTokenCount: 5, totalTokenCount: 15 + output },
-})
+/** One call's usage; Claude counts its thinking inside `output`. */
+const usage = (output: number): ModelUsage => ({ input: 10, output, cacheRead: 0, cacheWrite: 0 })
 
 /** Refuses every call the way capture mode does, so the app's retry policy never pauses. */
 const refusing = refusingGenerate()
-const refusingInner: GenerateCall = async (options) => {
+const refusingInner: StructuredCall = async (options) => {
   sent++
   return refusing(options)
 }
-const answering: GenerateCall = async () => {
+/** Answers as the model each request asked for, so no call reads as one the refusal fallback served. */
+const answering: StructuredCall = async (options) => {
   sent++
-  return { output: { word: SENTINEL }, custom: usage(2) }
+  return modelAnswer({ word: SENTINEL }, { model: options.setting.model, usage: usage(7) })
 }
 
 /** Two independent invocations, the second judged. */
@@ -121,21 +131,22 @@ const metrics = {
   refusals: { guard: 0, schema: 0, transport: 0, refused: 0, error: 0 },
   schemaRetryRate: 0,
   transientRetries: 0,
+  fallbackServed: 0,
   dropped: {},
   secondsP50: 5,
   secondsP95: 10,
-  tokens: { input: 1000, output: 200, thought: 300 },
+  tokens: { input: 1000, output: 500, cacheRead: 0, cacheWrite: 0 },
 }
 
-/** A results file measured on the model the app calls. */
+/** A Claude run's results file, keyed by setting as a run writes one. */
 const measured = (tokens = metrics.tokens) => ({
   schema: 1,
-  model: 'gemini-4-hydrogen',
+  model: 'claude',
   runAt: '2026-11-19T10:00:00.000Z',
   runs: 3,
   cases: ['syn'],
   skipped: [],
-  flows: { jobInterpret: { LOW: { ...metrics, tokens } } },
+  flows: { jobInterpret: { 'claude-opus-5-5/medium': { ...metrics, tokens } } },
 })
 
 /** A registry whose one flow is jobInterpret, so a results file recording that flow alone covers it whole. */
@@ -156,21 +167,21 @@ describe('runCommand: the dry run and the checks before a paid call', () => {
     for (const name of KEY_NAMES) vi.stubEnv(name, '')
     // Filtered: the registry's take-home cases read files under docs/, which no test may read.
     expect(await run(['--dry-run', '--cases', 'interview-relative'], { cases: undefined })).toBe(0)
-    expect(lines.at(-1)).toMatch(/^to run exactly this: --approve \d+\.\d\d --levels own --runs 3 --cases interview-relative$/)
+    expect(lines.at(-1)).toMatch(/^to run exactly this: --approve \d+\.\d\d --settings own --runs 3 --cases interview-relative$/)
     expect(sent).toBe(0)
   })
 
   it('prices a dry run and prints the figure to approve, sending nothing', async () => {
     expect(await run(['--dry-run'])).toBe(0)
     expect(lines.join('\n')).toContain('expected: $')
-    expect(lines.at(-1)).toMatch(/^to run exactly this: --approve \d+\.\d\d --levels own --runs 3$/)
+    expect(lines.at(-1)).toMatch(/^to run exactly this: --approve \d+\.\d\d --settings own --runs 3$/)
     expect(sent).toBe(0)
   })
 
   it('quotes a value in the --approve line that the shell would split', async () => {
     const path = put('my results.json', measured())
     expect(await run(['--dry-run', '--estimate-from', path])).toBe(0)
-    expect(lines.at(-1)).toMatch(/^to run exactly this: --approve \d+\.\d\d --levels own --runs 3 --estimate-from '.+'$/)
+    expect(lines.at(-1)).toMatch(/^to run exactly this: --approve \d+\.\d\d --settings own --runs 3 --estimate-from '.+'$/)
     expect(lines.at(-1)?.endsWith(` --estimate-from '${path}'`)).toBe(true)
   })
 
@@ -198,14 +209,35 @@ describe('runCommand: the dry run and the checks before a paid call', () => {
     expect(sent).toBe(2 * 2)
   })
 
-  it('refuses more levels than the approved figure priced, and runs as many as it priced', async () => {
-    const low = await figureFor(['--levels', 'LOW', '--runs', '1'])
-    expect(await run(['--levels', 'LOW,MEDIUM', '--runs', '1', '--approve', low, '--out', out('a')], { inner: answering })).toBe(1)
+  it('refuses more settings than the approved figure priced, and runs as many as it priced', async () => {
+    const one = await figureFor(['--settings', 'opus/medium', '--runs', '1'])
+    expect(await run(['--settings', 'opus/medium,sonnet/high', '--runs', '1', '--approve', one, '--out', out('a')], { inner: answering })).toBe(1)
     expect(lines.at(-1)).toMatch(/^the ceiling \$\d+\.\d\d is over the approved \$/)
     expect(sent).toBe(0)
-    const both = await figureFor(['--levels', 'LOW,MEDIUM', '--runs', '1'])
-    expect(await run(['--levels', 'LOW,MEDIUM', '--runs', '1', '--approve', both, '--out', out('b')], { inner: answering })).toBe(0)
+    const both = await figureFor(['--settings', 'opus/medium,sonnet/high', '--runs', '1'])
+    expect(await run(['--settings', 'opus/medium,sonnet/high', '--runs', '1', '--approve', both, '--out', out('b')], { inner: answering })).toBe(0)
     expect(sent).toBe(2 * 2)
+  })
+
+  it('refuses a flow whose model it has no prices for, before it prices or sends anything', async () => {
+    const UNPRICED = 'no prices for claude-opus-9 in scripts/eval/estimate.ts: add them to PRICES before estimating'
+    // A model a flow might name one day, which the types do not yet admit.
+    const ahead = synthetic({
+      plan: [{ flow: 'jobInterpret', count: 1 }],
+      judged: [],
+      context: undefined,
+      run: async (ctx) => {
+        await ctx.invoke({ flow: 'jobInterpret' }, sayWordAt({ model: 'claude-opus-9' as ClaudeModel, effort: 'high' }))
+      },
+    })
+    expect(await run(['--dry-run'], { cases: [ahead] })).toBe(1)
+    expect(lines).toEqual([UNPRICED])
+    lines = []
+    expect(await run(approved, { cases: [ahead], inner: answering })).toBe(1)
+    expect(lines).toEqual([UNPRICED])
+    expect(asked).toBe(0)
+    expect(sent).toBe(0)
+    expect(existsSync(out())).toBe(false)
   })
 
   it('refuses a ceiling that is not a number, dry or paid', async () => {
@@ -229,7 +261,7 @@ describe('runCommand: the dry run and the checks before a paid call', () => {
   it('refuses an approved run with no key in the environment, before any call', async () => {
     expect(await run(approved, { hasKey: false, inner: answering })).toBe(1)
     expect(lines.at(-1)).toBe(
-      'no GEMINI_API_KEY in the environment: launch with npx tsx --env-file=.env.local scripts/eval-flows.ts …',
+      'no ANTHROPIC_API_KEY in the environment: launch with npx tsx --env-file=.env.local scripts/eval-flows.ts …',
     )
     expect(sent).toBe(0)
   })
@@ -263,22 +295,33 @@ describe('runCommand: the dry run and the checks before a paid call', () => {
     expect(lines).toEqual(['nothing to run: no case in scope has an invocation to make'])
   })
 
-  it('refuses an estimate from a run on another model, from a file it cannot read, or holding a negative number', async () => {
-    expect(await run(['--dry-run', '--estimate-from', put('other.json', { ...measured(), model: 'gemini-3.8-flash' })])).toBe(1)
-    expect(lines).toEqual([
-      '--estimate-from was measured on gemini-3.8-flash, and the app now calls gemini-4-hydrogen: its token counts do not transfer',
-    ])
+  it('refuses an estimate from a run before Claude, from a file it cannot read, or holding a negative number', async () => {
+    const gemini = put('gemini.json', { ...measured(), model: 'gemini-4-hydrogen' })
+    expect(await run(['--dry-run', '--estimate-from', gemini])).toBe(1)
+    expect(lines).toEqual([`${gemini}: ${NOT_CLAUDE}`])
     lines = []
     expect(await run(['--dry-run', '--estimate-from', join(root, 'absent.json')])).toBe(1)
     expect(lines).toEqual([`cannot read ${join(root, 'absent.json')}`])
     lines = []
-    const negative = put('negative.json', measured({ input: 1000, output: 200, thought: -300 }))
+    const negative = put('negative.json', measured({ input: 1000, output: -300, cacheRead: 0, cacheWrite: 0 }))
     expect(await run(['--dry-run', '--estimate-from', negative])).toBe(1)
-    expect(lines).toEqual([expect.stringMatching(/jobInterpret LOW tokens\.thought: /)])
+    expect(lines).toEqual([expect.stringMatching(/jobInterpret claude-opus-5-5\/medium tokens\.output: /)])
+  })
+
+  it('prices from a Claude run’s measured output, keyed by setting', async () => {
+    const guessed = await figureFor(['--runs', '1'])
+    const heavy = put('heavy.json', measured({ input: 1000, output: 60_000, cacheRead: 0, cacheWrite: 0 }))
+    expect(await run(['--dry-run', '--runs', '1', '--estimate-from', heavy])).toBe(0)
+    expect(lines.join('\n')).toContain('measured output per call, answer and thinking together: jobInterpret claude-opus-5-5/medium 60,000')
+    const figure = /--approve (\d+\.\d\d) /.exec(lines.at(-1) ?? '')?.[1]
+    expect(Number(figure)).toBeGreaterThan(Number(guessed))
   })
 
   it('redacts a key-shaped string from every line it prints', async () => {
     expect(await run(['--cases', KEYED])).toBe(1)
+    expect(lines).toEqual(['unknown case [KEY]'])
+    lines = []
+    expect(await run(['--cases', ANTHROPIC_KEYED])).toBe(1)
     expect(lines).toEqual(['unknown case [KEY]'])
   })
 
@@ -328,7 +371,7 @@ describe('runCommand: a paid run over synthetic cases', () => {
     expect(existsSync(join(out(), 'judging-key.json'))).toBe(true)
     expect(judging.filter((file) => /key/i.test(file))).toEqual([])
     expect(lines.filter((line) => line.includes(SENTINEL))).toEqual([])
-    expect(lines.filter((line) => /^syn (jobInterpret|answerDraft) LOW run 1: initial, 0\.0 s$/.test(line))).toHaveLength(2)
+    expect(lines.filter((line) => /^syn (jobInterpret|answerDraft) claude-opus-5-5\/medium run 1: initial, 0\.0 s$/.test(line))).toHaveLength(2)
   })
 
   it('runs exactly what it priced', async () => {
@@ -341,15 +384,15 @@ describe('runCommand: a paid run over synthetic cases', () => {
     expect(sent).toBe(2)
     expect(lines.slice(1)).toEqual([
       'type the approved figure, 100.00, and press Enter to send the paid calls; anything else sends none',
-      'syn jobInterpret LOW run 1: initial, 0.0 s',
-      'syn answerDraft LOW run 1: initial, 0.0 s',
+      'syn jobInterpret claude-opus-5-5/medium run 1: initial, 0.0 s',
+      'syn answerDraft claude-opus-5-5/medium run 1: initial, 0.0 s',
       'invocations recorded: 2, refused: 0',
-      'tokens: 20 input, 4 output, 10 thought',
-      'cost: at least $0.0001 at $1.50 / $7.50 per million tokens (a call that throws records no tokens)',
+      'tokens: 20 input, 14 output, 0 cache read, 0 cache write',
+      COST('0.0004'),
       `wrote ${join(out(), 'results.json')}`,
     ])
-    const level = (guarded: boolean) => ({
-      LOW: {
+    const row = (guarded: boolean) => ({
+      'claude-opus-5-5/medium': {
         invocations: 1,
         firstAttemptGuardPass: guarded ? 1 : null,
         correctionRate: guarded ? 0 : null,
@@ -357,22 +400,38 @@ describe('runCommand: a paid run over synthetic cases', () => {
         refusals: { guard: 0, schema: 0, transport: 0, refused: 0, error: 0 },
         schemaRetryRate: 0,
         transientRetries: 0,
+        fallbackServed: 0,
         dropped: {},
         secondsP50: 0,
         secondsP95: 0,
-        tokens: { input: 10, output: 2, thought: 5 },
+        tokens: { input: 10, output: 7, cacheRead: 0, cacheWrite: 0 },
       },
     })
     const results = {
       schema: 1,
-      model: 'gemini-4-hydrogen',
+      model: 'claude',
       runAt: '2026-11-19T12:34:56.000Z',
       runs: 1,
       cases: ['syn'],
       skipped: [],
-      flows: { jobInterpret: level(false), answerDraft: level(true) },
+      flows: { jobInterpret: row(false), answerDraft: row(true) },
     }
     expect(readFileSync(join(out(), 'results.json'), 'utf8')).toBe(`${JSON.stringify(results, null, 2)}\n`)
+  })
+
+  it('counts the calls a fallback model served, and says their cost is approximate', async () => {
+    const rescued: StructuredCall = async () => {
+      sent++
+      return modelAnswer({ word: SENTINEL }, { model: 'claude-opus-4-8', usage: usage(7) })
+    }
+    expect(await run(approved, { inner: rescued })).toBe(0)
+    const flows = (JSON.parse(readFileSync(join(out(), 'results.json'), 'utf8')) as { flows: Record<string, Record<string, { fallbackServed: number }>> }).flows
+    expect(flows.jobInterpret['claude-opus-5-5/medium'].fallbackServed).toBe(1)
+    expect(flows.answerDraft['claude-opus-5-5/medium'].fallbackServed).toBe(1)
+    expect(lines).toContain(COST('0.0004'))
+    expect(lines).toContain(
+      "a fallback model served 2 calls: their cost is approximate, priced at the requested model's prices without the attempt the fallback replaced",
+    )
   })
 
   it('writes the results before the export, and keeps them when the export fails', async () => {
@@ -411,7 +470,7 @@ describe('runCommand: a paid run over synthetic cases', () => {
     const failed = readFileSync(join(out(), 'failed.json'), 'utf8')
     expect(failed).toContain('[KEY]')
     expect(failed).not.toContain(KEYED)
-    expect(lines).toContain('failed: case observer, level own, run 1: Error: the observer broke on [KEY]')
+    expect(lines).toContain('failed: case observer, setting own, run 1: Error: the observer broke on [KEY]')
     expect(lines.filter((line) => line.includes(KEYED))).toEqual([])
   })
 
@@ -425,9 +484,9 @@ describe('runCommand: a paid run over synthetic cases', () => {
   })
 
   it('counts a call answered with a schema miss as answered', async () => {
-    const missing: GenerateCall = async () => {
+    const missing: StructuredCall = async () => {
       sent++
-      return { output: { nope: 1 }, custom: usage(2) }
+      return modelAnswer({ nope: 1 }, { usage: usage(7) })
     }
     expect(await run(approved, { inner: missing })).toBe(0)
     expect(sent).toBe(2 * 2)
@@ -436,9 +495,10 @@ describe('runCommand: a paid run over synthetic cases', () => {
   })
 
   it('stops sending at the approved figure, and calls the run no result', async () => {
-    const heavy: GenerateCall = async () => {
+    // $8.00004 a call at Opus's prices.
+    const heavy: StructuredCall = async () => {
       sent++
-      return { output: { word: 'ok' }, custom: { usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 1_000_000, totalTokenCount: 1_000_010 } } }
+      return modelAnswer({ word: 'ok' }, { usage: { input: 10, output: 400_000, cacheRead: 0, cacheWrite: 0 } })
     }
     const three = synthetic({
       plan: [{ flow: 'jobInterpret', count: 3 }],
@@ -453,9 +513,9 @@ describe('runCommand: a paid run over synthetic cases', () => {
     expect(partial()).toMatchObject({ partial: true })
     expect(existsSync(join(out(), 'results.json'))).toBe(false)
     expect(lines).toContain(
-      'stopped at the approved figure: $15.0000 reported by the provider plus $0.0000 assumed, of the approved $10.00; 1 calls were not sent',
+      'stopped at the approved figure: $16.0001 reported by the provider plus $0.0000 assumed, of the approved $10.00; 1 calls were not sent',
     )
-    expect(lines).toContain('cost: at least $15.0000 at $1.50 / $7.50 per million tokens (a call that throws records no tokens)')
+    expect(lines).toContain(COST('16.0001'))
   })
 
   it('stops a case that makes more invocations than its plan prices', async () => {
@@ -472,7 +532,7 @@ describe('runCommand: a paid run over synthetic cases', () => {
     expect(await run(approved, { inner: answering, cases: [extra] })).toBe(1)
     expect(sent).toBe(2)
     expect(lines).toContain(
-      'failed: case extra, level own, run 1: Error: case extra made more jobInterpret invocations than its plan prices',
+      'failed: case extra, setting own, run 1: Error: case extra made more jobInterpret invocations than its plan prices',
     )
     expect(readFileSync(join(out(), 'failed.json'), 'utf8')).toContain('made more jobInterpret invocations than its plan prices')
     expect(existsSync(join(out(), 'results.json'))).toBe(false)
@@ -491,7 +551,7 @@ describe('runCommand: a paid run over synthetic cases', () => {
       },
     })
     // The file appears with the first paid call, after the capture skipped the case.
-    const creating: GenerateCall = async (options) => {
+    const creating: StructuredCall = async (options) => {
       writeFileSync(late, 'fictional')
       return answering(options)
     }
@@ -528,7 +588,7 @@ describe('runCommand: a paid run over synthetic cases', () => {
   it('fails no case when a per-invocation line cannot be printed, and says so once at the end', async () => {
     // A closed pipe, for the per-invocation lines only.
     const print = (line: string) => {
-      if (/^syn \w+ LOW run 1: /.test(line)) throw Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })
+      if (/^syn \w+ claude-opus-5-5\/medium run 1: /.test(line)) throw Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })
       lines.push(line)
     }
     expect(await run(approved, { inner: answering, print })).toBe(0)
@@ -540,7 +600,7 @@ describe('runCommand: a paid run over synthetic cases', () => {
 
   it('prints the results when their file cannot be written after the run', async () => {
     // Something takes the results file's name while the run is under way.
-    const taking: GenerateCall = async (options) => {
+    const taking: StructuredCall = async (options) => {
       mkdirSync(join(out(), 'results.json'), { recursive: true })
       return answering(options)
     }
@@ -553,41 +613,41 @@ describe('runCommand: a paid run over synthetic cases', () => {
 })
 
 describe('runCommand: a sweep scoped by --flows', () => {
-  /** `synthetic`'s jobInterpret, at its own LOW, then answerDraft, the one flow named, at each level. */
-  const sweep = ['--flows', 'answerDraft', '--levels', 'LOW,MEDIUM,HIGH']
+  /** `synthetic`'s jobInterpret, at its own Opus medium, then answerDraft, the one flow named, at Opus medium, high and xhigh. */
+  const sweep = ['--flows', 'answerDraft', '--settings', 'opus/medium,opus/high,opus/xhigh']
   const flowsIn = (dir = out()) =>
     (JSON.parse(readFileSync(join(dir, 'results.json'), 'utf8')) as { flows: Record<string, Record<string, { invocations: number }>> }).flows
 
-  it('prices the step it does not name at its own level, once per level swept', async () => {
+  it('prices the step it does not name at its own setting, once per setting swept', async () => {
     expect(await run(['--dry-run', ...sweep, '--runs', '1'])).toBe(0)
     const table = lines[0]
-    expect(table).toMatch(/^jobInterpret +LOW +3 /m)
-    expect(table).not.toMatch(/^jobInterpret +(MEDIUM|HIGH) /m)
-    for (const level of ['LOW', 'MEDIUM', 'HIGH']) expect(table).toMatch(new RegExp(`^answerDraft +${level} +1 `, 'm'))
-    expect(lines.at(-1)).toMatch(/^to run exactly this: --approve \d+\.\d\d --levels LOW,MEDIUM,HIGH --runs 1 --flows answerDraft$/)
+    expect(table).toMatch(/^jobInterpret +claude-opus-5-5\/medium +3 /m)
+    expect(table).not.toMatch(/^jobInterpret +claude-opus-5-5\/x?high /m)
+    for (const effort of ['medium', 'high', 'xhigh']) expect(table).toMatch(new RegExp(`^answerDraft +claude-opus-5-5/${effort} +1 `, 'm'))
+    expect(lines.at(-1)).toMatch(/^to run exactly this: --approve \d+\.\d\d --settings opus\/medium,opus\/high,opus\/xhigh --runs 1 --flows answerDraft$/)
   })
 
-  it('runs three passes within the plan, the step it does not name at the same own level in each, and records the named flow alone', async () => {
+  it('runs three passes within the plan, the step it does not name at the same own setting in each, and records the named flow alone', async () => {
     expect(await run([...sweep, ...approved], { inner: answering })).toBe(0)
     expect(sent).toBe(6)
     const flows = flowsIn()
     expect(Object.keys(flows)).toEqual(['answerDraft'])
-    expect(Object.entries(flows.answerDraft).map(([level, m]) => [level, m.invocations])).toEqual([
-      ['LOW', 1],
-      ['MEDIUM', 1],
-      ['HIGH', 1],
+    expect(Object.entries(flows.answerDraft).map(([setting, m]) => [setting, m.invocations])).toEqual([
+      ['claude-opus-5-5/medium', 1],
+      ['claude-opus-5-5/high', 1],
+      ['claude-opus-5-5/xhigh', 1],
     ])
     expect(lines.filter((line) => line.startsWith('syn '))).toEqual([
-      'syn jobInterpret LOW run 1: initial, 0.0 s (own level, not recorded)',
-      'syn answerDraft LOW run 1: initial, 0.0 s',
-      'syn jobInterpret LOW run 1: initial, 0.0 s (own level, not recorded)',
-      'syn answerDraft MEDIUM run 1: initial, 0.0 s',
-      'syn jobInterpret LOW run 1: initial, 0.0 s (own level, not recorded)',
-      'syn answerDraft HIGH run 1: initial, 0.0 s',
+      'syn jobInterpret claude-opus-5-5/medium run 1: initial, 0.0 s (own setting, not recorded)',
+      'syn answerDraft claude-opus-5-5/medium run 1: initial, 0.0 s',
+      'syn jobInterpret claude-opus-5-5/medium run 1: initial, 0.0 s (own setting, not recorded)',
+      'syn answerDraft claude-opus-5-5/high run 1: initial, 0.0 s',
+      'syn jobInterpret claude-opus-5-5/medium run 1: initial, 0.0 s (own setting, not recorded)',
+      'syn answerDraft claude-opus-5-5/xhigh run 1: initial, 0.0 s',
     ])
     // What was paid for, every step included.
     expect(lines).toContain('invocations recorded: 6, refused: 0')
-    expect(lines).toContain('tokens: 60 input, 12 output, 30 thought')
+    expect(lines).toContain('tokens: 60 input, 42 output, 0 cache read, 0 cache write')
   })
 
   it('stops when a step it does not name makes more invocations than its plan within one pass, and sends nothing more', async () => {
@@ -601,12 +661,14 @@ describe('runCommand: a sweep scoped by --flows', () => {
     })
     expect(await run([...sweep, ...approved], { inner: answering, cases: [repeats] })).toBe(1)
     expect(sent).toBe(2)
-    expect(lines).toContain('failed: case syn, level LOW, run 1: Error: case syn made more jobInterpret invocations than its plan prices')
+    expect(lines).toContain(
+      'failed: case syn, setting claude-opus-5-5/medium, run 1: Error: case syn made more jobInterpret invocations than its plan prices',
+    )
     expect(lines).toContain('case syn made more jobInterpret invocations than its plan prices: no further call was sent')
     expect(existsSync(join(out(), 'results.json'))).toBe(false)
   })
 
-  it('still records every flow of its cases in an own-level run filtered by --flows', async () => {
+  it('still records every flow of its cases in an own-setting run filtered by --flows', async () => {
     expect(await run(['--flows', 'answerDraft', ...approved], { inner: answering })).toBe(0)
     expect(Object.keys(flowsIn())).toEqual(['jobInterpret', 'answerDraft'])
     expect(lines.filter((line) => line.includes('not recorded'))).toEqual([])
@@ -670,12 +732,16 @@ describe('runCommand: a sweep scoped by --flows', () => {
     let seed = 7
     const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
     expect(await run([...sweep, ...approved, '--judge'], { inner: answering, cases: [bothJudged], random })).toBe(0)
-    const key = JSON.parse(readFileSync(join(out(), 'judging-key.json'), 'utf8')) as Record<string, { flow: string; level: string }>
-    expect(Object.values(key).map((k) => `${k.flow} ${k.level}`).sort()).toEqual(['answerDraft HIGH', 'answerDraft LOW', 'answerDraft MEDIUM'])
+    const key = JSON.parse(readFileSync(join(out(), 'judging-key.json'), 'utf8')) as Record<string, { flow: string; setting: string }>
+    expect(Object.values(key).map((k) => `${k.flow} ${k.setting}`).sort()).toEqual([
+      'answerDraft claude-opus-5-5/high',
+      'answerDraft claude-opus-5-5/medium',
+      'answerDraft claude-opus-5-5/xhigh',
+    ])
     expect(readdirSync(join(out(), 'judging')).filter((file) => file.startsWith('item-'))).toHaveLength(3)
 
     lines = []
-    expect(await run(['--flows', 'jobInterpret', '--levels', 'LOW', ...paid, '--out', 'evals/out/none', '--judge'], { inner: answering })).toBe(0)
+    expect(await run(['--flows', 'jobInterpret', '--settings', 'opus/medium', ...paid, '--out', 'evals/out/none', '--judge'], { inner: answering })).toBe(0)
     expect(lines).toContain('--judge: no judged flow ran in this scope, so there is no judging export')
     expect(existsSync(join(out('none'), 'judging'))).toBe(false)
   })
@@ -711,7 +777,7 @@ describe('runCommand: a sweep scoped by --flows', () => {
 })
 
 describe('runCommand: the approved figure is a stop that fails closed', () => {
-  /** One unguarded invocation a run: at 50 runs its dry run's figure to approve is $1.02. */
+  /** One unguarded invocation a run, at Opus medium: at 20 runs its dry run's figure to approve is $3.09. */
   const single = synthetic({
     plan: [{ flow: 'jobInterpret', count: 1 }],
     judged: [],
@@ -720,120 +786,169 @@ describe('runCommand: the approved figure is a stop that fails closed', () => {
       await ctx.invoke({ flow: 'jobInterpret' }, sayWord)
     },
   })
-  const fifty = (approve: string, name = 'run') => ['--approve', approve, '--runs', '50', '--out', `evals/out/${name}`]
+  const twenty = (approve: string, name = 'run') => ['--approve', approve, '--runs', '20', '--out', `evals/out/${name}`]
+  /** Answers with `used`, as the model the request asked for unless `model` names another (the refusal fallback). */
   const answeringWith =
-    (custom: unknown): GenerateCall =>
-    async () => {
+    (used: ModelUsage, model?: string): StructuredCall =>
+    async (options) => {
       sent++
-      return { output: { word: 'ok' }, custom }
+      return modelAnswer({ word: 'ok' }, { model: model ?? options.setting.model, usage: used })
     }
-  /** A blocked answer, its response, and with it its usage, carried on Genkit's error. */
-  const blockedWith =
-    (custom: unknown, content: { text: string }[] = []): GenerateCall =>
-    async () => {
-      sent++
-      const response = new GenerateResponse({ finishReason: 'blocked', message: { role: 'model', content }, custom })
-      throw new GenerationBlockedError(response, 'Generation blocked.')
-    }
-  /** Exactly $1.02 a call: 136,000 output tokens at $7.50 a million. */
-  const costing102 = { usageMetadata: { promptTokenCount: 0, candidatesTokenCount: 136_000, thoughtsTokenCount: 0, totalTokenCount: 136_000 } }
-  /** Three calls at the worst case, 65,536 output tokens each: $0.49152 a call. */
-  const ASSUMED_THREE = 'plus $1.4746 assumed for 3 calls that were billed without a usable usage report'
+  /** Exactly $3.09 a call: 154,500 output tokens at Opus's $20 a million. */
+  const costing309: ModelUsage = { input: 0, output: 154_500, cacheRead: 0, cacheWrite: 0 }
+  /** Three Opus calls at the worst case, the adapter's 64,000 output tokens each: $1.28 a call. */
+  const ASSUMED_THREE = ASSUMED('3.8400', 3)
 
+  it('approves $3.09 for twenty runs of the one invocation', async () => {
+    expect(await run(['--dry-run', '--runs', '20'], { cases: [single] })).toBe(0)
+    expect(lines.at(-1)).toBe('to run exactly this: --approve 3.09 --settings own --runs 20')
+  })
+
+  // Each was billed, and the adapter's error keeps none of its usage.
   it.each([
-    ['not a number', { usageMetadata: { promptTokenCount: NaN, candidatesTokenCount: 2, thoughtsTokenCount: 5, totalTokenCount: 17 } }],
-    ['negative', { usageMetadata: { promptTokenCount: 10, candidatesTokenCount: -1_000_000, thoughtsTokenCount: 5, totalTokenCount: 15 } }],
-    ['absent', {}],
-    ['a prompt count only', { usageMetadata: { promptTokenCount: 10 } }],
-    ['a prompt count and a total only, as in the probe that sent all 50 calls', { usageMetadata: { promptTokenCount: 10, totalTokenCount: 20 } }],
-    ['without a candidates count', { usageMetadata: { promptTokenCount: 10, thoughtsTokenCount: 5, totalTokenCount: 20 } }],
-    ['a total that is not a number', { usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 2, thoughtsTokenCount: 5, totalTokenCount: NaN } }],
-    ['a prompt and a candidates count only, its total left out (the review’s row B)', { usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 1000 } }],
-  ])('charges an answered call whose usage is %s at the worst case, and stops within the figure', async (_, custom) => {
-    expect(await run(fifty('1.02'), { inner: answeringWith(custom), cases: [single] })).toBe(1)
+    ['an answer cut off at the output cap', () => new ModelStop('max_tokens')],
+    ['an answer that is not JSON', () => new SyntaxError('Unexpected token } in JSON at position 9')],
+  ])('charges a call billed and then thrown as %s at the worst case, and stops within the figure', async (_, error) => {
+    const throwing: StructuredCall = async () => {
+      sent++
+      throw error()
+    }
+    expect(await run(twenty('3.09'), { inner: throwing, cases: [single] })).toBe(1)
     expect(sent).toBe(3)
+    expect(lines).toContain(ASSUMED_THREE)
+  })
+
+  // A refusal the fallback did not rescue: the requested model's attempt, then the fallback's at up to
+  // 1.25 times its prices, each up to the worst case. $1.28 × 2.25 = $2.88: the second takes the total past $3.09.
+  it('charges a refusal two attempts at the worst case, the fallback’s at its dearer price', async () => {
+    const refusing: StructuredCall = async () => {
+      sent++
+      throw new ModelStop('refusal')
+    }
+    expect(await run(twenty('3.09'), { inner: refusing, cases: [single] })).toBe(1)
+    expect(sent).toBe(2)
+    expect(lines).toContain(ASSUMED('5.7600', 2))
+  })
+
+  // An answer the fallback served: its usage covers only the fallback's attempt, billed at the
+  // fallback's prices. $1.50 reported at Opus 5.5's prices; the stop counts $1.875 for it at 1.25
+  // times, and $1.28 for the refused attempt the report leaves out: $3.155, past $3.09.
+  it('stops after an answer the refusal fallback served, counting its dearer price and the attempt it hides', async () => {
+    const costing150: ModelUsage = { input: 0, output: 75_000, cacheRead: 0, cacheWrite: 0 }
+    expect(await run(twenty('3.09'), { inner: answeringWith(costing150, 'claude-opus-4-8'), cases: [single] })).toBe(1)
+    expect(sent).toBe(1)
+    // The cost reported stays at the requested model's prices; the rest is what the stop assumed.
+    expect(lines).toContain(COST('1.5000'))
+    expect(lines).toContain(ASSUMED('1.6550', 1))
     expect(lines).toContain(
-      'stopped at the approved figure: $0.0000 reported by the provider plus $1.4746 assumed, of the approved $1.02; 47 calls were not sent',
+      'stopped at the approved figure: $1.5000 reported by the provider plus $1.6550 assumed, of the approved $3.09; 19 calls were not sent',
     )
-    expect(lines).toContain(ASSUMED_THREE)
-  })
-
-  it('charges a call answered, billed and then rejected for the schema at the worst case, and stops within the figure', async () => {
-    // What Genkit's own schema check throws through callGenkit: a GenkitError whose detail holds the validator's errors.
-    const rejected: GenerateCall = async () => {
-      sent++
-      throw new GenkitError({
-        status: 'INVALID_ARGUMENT',
-        message: 'Schema validation failed.',
-        detail: { errors: [{ path: 'word', message: 'must be string' }], schema: {} },
-      })
-    }
-    expect(await run(fifty('1.02'), { inner: rejected, cases: [single] })).toBe(1)
+    sent = 0
+    lines = []
+    // The same answer from the model asked for: $1.50 a call, so a third is sent at $3.00.
+    expect(await run(twenty('3.09', 'b'), { inner: answeringWith(costing150), cases: [single] })).toBe(1)
     expect(sent).toBe(3)
-    expect(lines).toContain(ASSUMED_THREE)
-  })
-
-  it('counts the usage a thrown call’s error carries as reported', async () => {
-    const blocked: GenerateCall = async () => {
-      sent++
-      throw new GenerationBlockedError(new GenerateResponse({ finishReason: 'blocked', custom: costing102 }), 'Generation blocked.')
-    }
-    expect(await run(fifty('1.02'), { inner: blocked, cases: [single] })).toBe(1)
-    expect(sent).toBe(1)
-    expect(lines).toContain('cost: at least $1.0200 at $1.50 / $7.50 per million tokens (a call that throws records no tokens)')
     expect(lines.filter((line) => line.startsWith('plus $'))).toEqual([])
   })
 
-  // Each bills 136,000 output tokens, $1.02, beside 10 prompt tokens: a total charged whole would show $1.0201.
+  // An `error` event partway through a stream comes with no HTTP status: generation had begun, and
+  // was billed. An HTTP error was refused before any generation, and costs nothing.
+  it('charges a stream cut off after generation began one worst case, and an HTTP 529 nothing', async () => {
+    const midStream: StructuredCall = async () => {
+      sent++
+      throw new Anthropic.APIError(
+        undefined,
+        { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } },
+        undefined,
+        new Headers(),
+        'overloaded_error',
+      )
+    }
+    // Each invocation is retried once: $1.28 a call, so the third takes the total past $3.09.
+    expect(await run(twenty('3.09'), { inner: midStream, cases: [single] })).toBe(1)
+    expect(sent).toBe(3)
+    expect(lines).toContain(ASSUMED('3.8400', 3))
+    sent = 0
+    lines = []
+    const overloaded: StructuredCall = async () => {
+      sent++
+      throw Anthropic.APIError.generate(529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }, undefined, new Headers())
+    }
+    // Nothing assumed: every invocation's call and its retry are sent.
+    expect(await run(twenty('3.09', 'b'), { inner: overloaded, cases: [single] })).toBe(1)
+    expect(sent).toBe(20 * 2)
+    expect(lines.filter((line) => line.startsWith('plus $'))).toEqual([])
+  })
+
+  // A connection dropped mid-stream reaches the adapter as an `APIConnectionError`, no status and a
+  // null type (tests/claude.wire.test.ts), billed for what had been generated; one that failed
+  // before any answer is the same error, and counting it too is the safe direction. A stream that
+  // failed any other way is a plain `AnthropicError`, with neither.
   it.each([
-    ['total less prompt, over candidates plus thoughts', answeringWith({ usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 1, totalTokenCount: 136_010 } })],
-    ['candidates plus thoughts, over total less prompt', answeringWith({ usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 100_000, thoughtsTokenCount: 36_000, totalTokenCount: 20 } })],
-    ['total less prompt, on an empty answer with no candidates count', async () => {
+    ['a connection dropped mid-stream', () => new Anthropic.APIConnectionError({ message: 'Connection error.' })],
+    ['a stream that failed any other way', () => new Anthropic.AnthropicError('terminated')],
+  ])('charges %s, with no status and no error type, one worst case', async (_, error) => {
+    const dropping: StructuredCall = async () => {
       sent++
-      return { output: null, text: '', custom: { usageMetadata: { promptTokenCount: 10, totalTokenCount: 136_010 } } }
-    }],
-    ['total less prompt, on a blocked answer with no candidates count', blockedWith({ usageMetadata: { promptTokenCount: 10, totalTokenCount: 136_010 } })],
-  ] as [string, GenerateCall][])('charges a reported call its output as the larger of candidates plus thoughts and total less prompt: %s', async (_, inner) => {
-    expect(await run(fifty('1.02'), { inner, cases: [single] })).toBe(1)
-    expect(sent).toBe(1)
-    expect(lines).toContain('cost: at least $1.0200 at $1.50 / $7.50 per million tokens (a call that throws records no tokens)')
+      throw error()
+    }
+    // Each invocation is retried once: $1.28 a call, so the third takes the total past $3.09.
+    expect(await run(twenty('3.09'), { inner: dropping, cases: [single] })).toBe(1)
+    expect(sent).toBe(3)
+    expect(lines).toContain(ASSUMED('3.8400', 3))
+  })
+
+  // The adapter's own refusal, before any request is built: the real call with no key in the environment.
+  // It is refused, so each invocation makes one call and none is retried.
+  it('charges nothing for a call the adapter refused before sending it', async () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', '')
+    const keyless: StructuredCall = async (options) => {
+      sent++
+      return callClaude(options)
+    }
+    expect(await run(twenty('3.09'), { inner: keyless, cases: [single] })).toBe(1)
+    expect(sent).toBe(20)
     expect(lines.filter((line) => line.startsWith('plus $'))).toEqual([])
   })
 
-  it('charges a blocked answer that has text but no candidates count at the worst case', async () => {
-    const cutShort = blockedWith({ usageMetadata: { promptTokenCount: 10, totalTokenCount: 20 } }, [{ text: '{"word": "o' }])
-    expect(await run(fifty('1.02'), { inner: cutShort, cases: [single] })).toBe(1)
-    expect(sent).toBe(3)
-    expect(lines).toContain(ASSUMED_THREE)
+  it('charges an answer its usage at its model’s prices, each of the four counts at its own rate', async () => {
+    // Opus: 100,000 output at $20, 2,000,000 cache reads at $0.20 and 138,000 cache writes at $5 a million: $3.09.
+    const cached = answeringWith({ input: 0, output: 100_000, cacheRead: 2_000_000, cacheWrite: 138_000 })
+    expect(await run(twenty('3.09'), { inner: cached, cases: [single] })).toBe(1)
+    expect(sent).toBe(1)
+    expect(lines).toContain(COST('3.0900'))
+    expect(lines.filter((line) => line.startsWith('plus $'))).toEqual([])
   })
 
-  it('charges an empty answer that reports a prompt count only at the worst case (the review’s row I)', async () => {
-    const promptOnly: GenerateCall = async () => {
-      sent++
-      return { output: null, text: '', custom: { usageMetadata: { promptTokenCount: 10 } } }
-    }
-    expect(await run(fifty('1.02'), { inner: promptOnly, cases: [single] })).toBe(1)
-    expect(sent).toBe(3)
-    expect(lines).toContain(ASSUMED_THREE)
-  })
-
-  describe('a response whose text getter throws, as Genkit’s does on a message without a content array', () => {
-    const textThrows = <T extends object>(response: T): T =>
-      Object.defineProperty(response, 'text', {
-        get() {
-          throw new TypeError("Cannot read properties of undefined (reading 'map')")
-        },
-      })
-    /** Every error the flow saw from its generate call, as the wrapper rethrew it. */
-    let caught: unknown[]
-    /** Every error the provider threw. */
-    let thrown: unknown[]
-    beforeEach(() => {
-      caught = []
-      thrown = []
+  it('charges a Sonnet call at Sonnet’s prices, and its worst case at Sonnet’s', async () => {
+    const sonnet = synthetic({
+      plan: [{ flow: 'jobInterpret', count: 1 }],
+      judged: [],
+      context: undefined,
+      run: async (ctx) => {
+        await ctx.invoke({ flow: 'jobInterpret' }, sayWordAt({ model: 'claude-sonnet-5-5', effort: 'medium' }))
+      },
     })
-    /** What the flow saw that is neither an error the provider threw nor a call refused unsent (capture, or the stop). */
-    const replaced = () => caught.filter((error) => !thrown.includes(error) && (error as Error).message !== 'eval capture')
+    // 154,500 output tokens at Sonnet's $10 a million: half the Opus figure.
+    expect(await run(twenty('3.09'), { inner: answeringWith(costing309), cases: [sonnet] })).toBe(1)
+    expect(sent).toBe(2)
+    expect(lines).toContain(COST('3.0900'))
+    sent = 0
+    lines = []
+    // Refusals at Sonnet's worst case for two attempts, $0.64 × 2.25 = $1.44 each: the third takes the
+    // total past $3.09, and no fourth is sent.
+    const refusing: StructuredCall = async () => {
+      sent++
+      throw new ModelStop('refusal')
+    }
+    expect(await run(twenty('3.09', 'b'), { inner: refusing, cases: [sonnet] })).toBe(1)
+    expect(sent).toBe(3)
+    expect(lines).toContain(ASSUMED('4.3200', 3))
+  })
+
+  it('rethrows the adapter’s own error to the flow unchanged', async () => {
+    const thrown: unknown[] = []
+    const caught: unknown[] = []
     const catching = synthetic({
       plan: [{ flow: 'jobInterpret', count: 1 }],
       judged: [],
@@ -851,72 +966,31 @@ describe('runCommand: the approved figure is a stop that fails closed', () => {
         )
       },
     })
-    const resolving =
-      (custom: unknown): GenerateCall =>
-      async () => {
-        sent++
-        return textThrows({ output: { word: 'ok' }, custom })
-      }
-    const blocking =
-      (custom: unknown): GenerateCall =>
-      async () => {
-        sent++
-        const error = new GenerationBlockedError(
-          textThrows(new GenerateResponse({ finishReason: 'blocked', message: { role: 'model', content: [] }, custom })),
-          'Generation blocked.',
-        )
-        thrown.push(error)
-        throw error
-      }
-    const totalOnly = { usageMetadata: { promptTokenCount: 10, totalTokenCount: 136_010 } }
-
-    it('still charges a resolved answer’s report that has a candidates count', async () => {
-      expect(await run(fifty('1.02'), { inner: resolving(costing102), cases: [catching] })).toBe(1)
-      expect(sent).toBe(1)
-      expect(lines).toContain('cost: at least $1.0200 at $1.50 / $7.50 per million tokens (a call that throws records no tokens)')
-      expect(replaced()).toEqual([])
-    })
-
-    it('charges a resolved answer’s report without a candidates count at the worst case', async () => {
-      expect(await run(fifty('1.02'), { inner: resolving(totalOnly), cases: [catching] })).toBe(1)
-      expect(sent).toBe(3)
-      expect(lines).toContain(ASSUMED_THREE)
-      expect(replaced()).toEqual([])
-    })
-
-    it('still charges a blocked answer’s carried report, and rethrows Genkit’s own error unchanged', async () => {
-      expect(await run(fifty('1.02'), { inner: blocking(costing102), cases: [catching] })).toBe(1)
-      expect(sent).toBe(1)
-      expect(lines).toContain('cost: at least $1.0200 at $1.50 / $7.50 per million tokens (a call that throws records no tokens)')
-      expect(thrown).toHaveLength(1)
-      expect(caught).toContain(thrown[0])
-      expect(replaced()).toEqual([])
-    })
-
-    it('charges a blocked answer’s carried report without a candidates count at the worst case, its error still a schema miss', async () => {
-      expect(await run(fifty('1.02'), { inner: blocking(totalOnly), cases: [catching] })).toBe(1)
-      expect(sent).toBe(3)
-      expect(lines).toContain(ASSUMED_THREE)
-      // Each error reaches the flow as thrown; a schema miss is retried at once, so run 1 sent two calls.
-      expect(thrown).toHaveLength(3)
-      expect(caught.filter((error) => thrown.includes(error))).toEqual(thrown)
-      expect(replaced()).toEqual([])
-    })
+    const refused: StructuredCall = async () => {
+      sent++
+      const error = new ModelStop('refusal')
+      thrown.push(error)
+      throw error
+    }
+    expect(await run(twenty('3.09'), { inner: refused, cases: [catching] })).toBe(1)
+    expect(sent).toBe(2)
+    expect(thrown).toHaveLength(2)
+    expect(caught.filter((error) => thrown.includes(error))).toEqual(thrown)
   })
 
   it('withholds the next call once the total equals the approved figure, and sends it a cent under', async () => {
-    expect(await run(fifty('1.02', 'a'), { inner: answeringWith(costing102), cases: [single] })).toBe(1)
+    expect(await run(twenty('3.09', 'a'), { inner: answeringWith(costing309), cases: [single] })).toBe(1)
     expect(sent).toBe(1)
     sent = 0
-    expect(await run(fifty('1.03', 'b'), { inner: answeringWith(costing102), cases: [single] })).toBe(1)
+    expect(await run(twenty('3.10', 'b'), { inner: answeringWith(costing309), cases: [single] })).toBe(1)
     expect(sent).toBe(2)
   })
 
   it('completes a run whose last call passes the approved figure, and says so', async () => {
-    expect(await run(['--approve', '0.03', ...approved.slice(2)], { inner: answeringWith(costing102), cases: [single] })).toBe(0)
+    expect(await run(['--approve', '0.16', ...approved.slice(2)], { inner: answeringWith(costing309), cases: [single] })).toBe(0)
     expect(sent).toBe(1)
     expect(existsSync(join(out(), 'results.json'))).toBe(true)
-    expect(lines).toContain('the cost passed the approved $0.03 on the last call: $1.0200')
+    expect(lines).toContain('the cost passed the approved $0.16 on the last call: $3.0900')
   })
 })
 
@@ -1007,40 +1081,51 @@ describe('runCommand: the baseline and the comparison', () => {
 
   const results = (over: Record<string, unknown> = {}, metric: Record<string, unknown> = {}) => ({
     schema: 1,
-    model: 'model-a',
+    model: 'claude',
     runAt: '2026-11-19T12:00:00.000Z',
     runs: 3,
     cases: ['syn'],
     skipped: [],
-    flows: { jobInterpret: { MEDIUM: { ...metrics, ...metric } } },
+    flows: { jobInterpret: { 'claude-opus-5-5/medium': { ...metrics, ...metric } } },
     ...over,
   })
+  const CLAUDE_BASELINE = () => join(root, 'evals', 'baseline', 'claude.json')
 
   beforeEach(async () => {
     const a = put('a.json', results({ runAt: '2026-11-19T10:00:00.000Z' }))
     const b = put('b.json', results({ runAt: '2026-11-19T11:00:00.000Z' }))
     expect(await run(['--write-baseline', a, b], { cases: jobOnly })).toBe(0)
-    expect(lines).toContain(`wrote ${join(root, 'evals', 'baseline', 'model-a.json')}`)
+    expect(lines).toContain(`wrote ${CLAUDE_BASELINE()}`)
     lines = []
   })
 
   it('passes a run that meets its baseline', async () => {
     expect(await run(['--compare', put('run.json', results())])).toBe(0)
-    expect(lines.at(-1)).toBe('0 fail, 0 missing, 0 new, 9 pass')
+    expect(lines.at(-1)).toBe('0 fail, 0 missing, 0 new, 8 pass')
   })
 
   it('fails a run with a worse gated metric', async () => {
     expect(await run(['--compare', put('run.json', results({}, { refusalRate: 1 }))])).toBe(1)
-    expect(lines[1]).toMatch(/^fail +jobInterpret MEDIUM refusalRate: /)
+    expect(lines[1]).toMatch(/^fail +jobInterpret claude-opus-5-5\/medium refusalRate: /)
   })
 
-  it('prints the model and runs rows first, then the failing ones', async () => {
-    const baseline = join(root, 'evals', 'baseline', 'model-a.json')
-    const path = put('run.json', results({ model: 'model-b', runs: 2 }, { refusalRate: 1 }))
-    expect(await run(['--compare', path, '--baseline', baseline])).toBe(1)
-    expect(lines[1]).toMatch(/^new +model: /)
-    expect(lines[2]).toMatch(/^missing +runs: /)
-    expect(lines[3]).toMatch(/^fail +jobInterpret MEDIUM refusalRate: /)
+  it('prints the runs row first, then the failing ones', async () => {
+    const path = put('run.json', results({ runs: 2 }, { refusalRate: 1 }))
+    expect(await run(['--compare', path])).toBe(1)
+    expect(lines[1]).toMatch(/^missing +runs: /)
+    expect(lines[2]).toMatch(/^fail +jobInterpret claude-opus-5-5\/medium refusalRate: /)
+  })
+
+  it('refuses to compare with the Gemini baseline, which is read beside a Claude run’s', async () => {
+    const gemini = put('gemini-4-hydrogen.json', {
+      schema: 1,
+      model: 'gemini-4-hydrogen',
+      from: ['2026-12-07T10:00:00.000Z', '2026-12-07T11:00:00.000Z'],
+      runs: 3,
+      flows: { jobInterpret: { MEDIUM: { value: { ...metrics, tokens: { input: 1000, output: 200, thought: 300 } }, noise: {} } } },
+    })
+    expect(await run(['--compare', put('run.json', results()), '--baseline', gemini])).toBe(1)
+    expect(lines).toEqual([`${gemini}: ${NOT_CLAUDE}`])
   })
 
   it('fails an unfiltered run that covers less than its baseline', async () => {
@@ -1054,20 +1139,24 @@ describe('runCommand: the baseline and the comparison', () => {
   })
 
   it('refuses a results file with a null in a number field, naming the metric', async () => {
-    const path = put('run.json', results({}, { tokens: { input: 1000, output: 200, thought: null } }))
+    const path = put('run.json', results({}, { tokens: { input: 1000, output: 500, cacheRead: null, cacheWrite: 0 } }))
     expect(await run(['--compare', path])).toBe(1)
-    expect(lines).toEqual([expect.stringMatching(/jobInterpret MEDIUM tokens\.thought: /)])
+    expect(lines).toEqual([expect.stringMatching(/jobInterpret claude-opus-5-5\/medium tokens\.cacheRead: /)])
   })
 
-  it('names the baselines it holds when the run’s model has none', async () => {
-    expect(await run(['--compare', put('run.json', results({ model: 'model-b' }))])).toBe(1)
-    expect(lines).toEqual(['no baseline for model-b: pass --baseline <file> (evals/baseline/ holds: model-a.json)'])
+  it('names the baselines it holds when there is no Claude baseline', async () => {
+    rmSync(CLAUDE_BASELINE())
+    writeFileSync(join(root, 'evals', 'baseline', 'gemini-4-hydrogen.json'), '{}')
+    expect(await run(['--compare', put('run.json', results())])).toBe(1)
+    expect(lines).toEqual(['no baseline for claude: pass --baseline <file> (evals/baseline/ holds: gemini-4-hydrogen.json)'])
   })
 
   it('compares with the baseline it is given', async () => {
-    const baseline = join(root, 'evals', 'baseline', 'model-a.json')
-    expect(await run(['--compare', put('run.json', results({ model: 'model-b' })), '--baseline', baseline])).toBe(0)
-    expect(lines.at(-1)).toBe('0 fail, 0 missing, 1 new, 9 pass')
+    const baseline = join(root, 'kept.json')
+    copyFileSync(CLAUDE_BASELINE(), baseline)
+    rmSync(CLAUDE_BASELINE())
+    expect(await run(['--compare', put('run.json', results()), '--baseline', baseline])).toBe(0)
+    expect(lines.at(-1)).toBe('0 fail, 0 missing, 0 new, 8 pass')
   })
 
   it('refuses a baseline from runs that do not cover the whole registry', async () => {
@@ -1088,7 +1177,7 @@ describe('runCommand: the baseline and the comparison', () => {
   })
 
   it('refuses to write the baseline through a symlink', async () => {
-    const file = join(root, 'evals', 'baseline', 'model-a.json')
+    const file = CLAUDE_BASELINE()
     const target = join(root, 'elsewhere.json')
     writeFileSync(target, 'untouched')
     rmSync(file)
@@ -1103,7 +1192,7 @@ describe('runCommand: the baseline and the comparison', () => {
     const scrubKeys = (which: 'all' | 'fallbacks') => {
       order.push(`scrub ${which}`)
     }
-    const inner: GenerateCall = async (options) => {
+    const inner: StructuredCall = async (options) => {
       order.push('call')
       return answering(options)
     }

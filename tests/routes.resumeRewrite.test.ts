@@ -30,7 +30,7 @@ vi.mock('@/lib/resume/meter', async (importOriginal) => ({
 vi.mock('@/ai/flows/bulletRewrite', () => ({ runBulletRewrite }))
 
 import { POST } from '@/app/api/profile/resumes/[id]/rewrite/route'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { visibleText } from '@/lib/resume/checks'
 import { permitRefusal, TOOLS_OFF_MESSAGE } from '@/lib/resume/meter'
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { JUDGE_FALLBACK_GAPS_SYSTEM } from '@/ai/prompts/judgeFallback'
 import { NOTHING_TO_COMPARE } from '@/components/resume/copy'
 import { LANGUAGE_GATE_SENTENCE } from '@/lib/resume/checkSources'
@@ -9,7 +9,7 @@ import type { Application, Profile, StoredResume } from '@/lib/types'
 // The handler with the database, the auth guard, the meter's switch and transaction, both judges
 // and the generated O*NET file faked: no Admin SDK, no vendor, no network. The pure gaps layer is
 // the real one — the buckets are the thing this route exists to store, and a mocked bucketer
-// would test nothing. So is `@/lib/resume/judge` (R50): the JEV-or-Gemini rule is C8's
+// would test nothing. So is `@/lib/resume/judge` (R50): the JEV-or-fallback rule is C8's
 // `askWithFallback`, reached here through the two mocked judges, so this file tests the route's
 // use of it, not a copy of it. C8 puts R6's gate inside `askWithFallback`
 // (`deps.jevEnabled ?? jevEnabled()`, which reads `CUTS_MEASURED` and `TYPESAFE_API_KEY`), and the
@@ -46,7 +46,7 @@ const { askNouls, JevError } = vi.hoisted(() => {
   }
   return { askNouls: vi.fn(), JevError }
 })
-const { judgeWithGemini } = vi.hoisted(() => ({ judgeWithGemini: vi.fn() }))
+const { judgeWithModel } = vi.hoisted(() => ({ judgeWithModel: vi.fn() }))
 
 vi.mock('@/lib/auth', () => ({ requireUser }))
 vi.mock('@/lib/db', () => ({ getResume, patchResume, getProfile, listApplications }))
@@ -63,7 +63,7 @@ vi.mock('@/lib/resume/meter', async (importOriginal) => ({
 // nothing real depending on what Task A4 measured.
 vi.mock('@/ai/jev', () => ({ askNouls, JevError, JEV_MAX_QUESTIONS: 2, JEV_MODEL: 'jev-1.13.0' }))
 // `JUDGE_FALLBACK_MODEL` is what C8's `askWithFallback` stamps on a fallback answer (R50).
-vi.mock('@/ai/flows/judgeFallback', () => ({ judgeWithGemini, JUDGE_FALLBACK_MODEL: 'gemini-4-hydrogen' }))
+vi.mock('@/ai/flows/judgeFallback', () => ({ judgeWithModel, JUDGE_FALLBACK_MODEL: 'claude-opus-5-5' }))
 // R6's gate, opened: C8's `jevEnabled()` reads this and the stubbed key (amended 2026-09-24, R50).
 vi.mock('@/lib/resume/cuts', () => ({ CUTS_MEASURED: true }))
 // `bulletNouls` and `BULLET_NOUL_IDS` are imported by `@/lib/resume/judge` for `judgeBullets`,
@@ -195,7 +195,7 @@ beforeEach(() => {
       Object.keys(questions).map((id) => [id, { noul: id === 's1' ? 0.93 : 0.08, model: 'jev-1.13.0' }]),
     ),
   )
-  judgeWithGemini.mockImplementation(async (_state: string, questions: Record<string, unknown>) =>
+  judgeWithModel.mockImplementation(async (_state: string, questions: Record<string, unknown>) =>
     Object.fromEntries(Object.keys(questions).map((id) => [id, id === 's1' ? 'yes' : 'no'])),
   )
 })
@@ -366,23 +366,23 @@ describe('POST …/resumes/[id]/gaps — the run', () => {
 })
 
 describe('POST …/resumes/[id]/gaps — which judge answered', () => {
-  it('falls back to Gemini for every skill when JEV is down, and says so on the result', async () => {
+  it('falls back to the model for every skill when JEV is down, and says so on the result', async () => {
     askNouls.mockRejectedValue(new JevError(429, null, 'rate limited'))
     const res = await post()
     expect(res.status).toBe(200)
     // Both batches re-asked, so one judge answered the whole run — a mixed run has nowhere to
     // live under a single `judge` stamp.
-    expect(judgeWithGemini).toHaveBeenCalledTimes(2)
+    expect(judgeWithModel).toHaveBeenCalledTimes(2)
     // R34: the Gaps variant of the fallback prompt, because the state is the whole resume.
-    expect(judgeWithGemini.mock.calls[0][3]).toBe(JUDGE_FALLBACK_GAPS_SYSTEM)
-    expect(written()?.judge).toBe('gemini')
+    expect(judgeWithModel.mock.calls[0][3]).toBe(JUDGE_FALLBACK_GAPS_SYSTEM)
+    expect(written()?.judge).toBe('claude')
     expect(written()?.skills[0].judgement).toEqual({
       bulletId: '',
       questionId: 's1',
       noul: null,
       verdict: 'pass',
-      model: 'gemini-4-hydrogen',
-      judge: 'gemini',
+      model: 'claude-opus-5-5',
+      judge: 'claude',
     })
   })
 
@@ -395,16 +395,16 @@ describe('POST …/resumes/[id]/gaps — which judge answered', () => {
     await post()
     // Batch 2 fell back, then batch 1 was asked again of the fallback. JEV is not asked again.
     expect(askNouls).toHaveBeenCalledTimes(2)
-    expect(judgeWithGemini).toHaveBeenCalledTimes(2)
-    expect(written()?.judge).toBe('gemini')
-    expect(written()?.skills.every((s) => s.judgement?.judge === 'gemini')).toBe(true)
+    expect(judgeWithModel).toHaveBeenCalledTimes(2)
+    expect(written()?.judge).toBe('claude')
+    expect(written()?.skills.every((s) => s.judgement?.judge === 'claude')).toBe(true)
   })
 
   it('is a 422 when the fallback refuses part-way, and nothing half-judged is stored', async () => {
     // R50: C6's schema pins every question id, so a fallback that leaves one out is a
     // FlowOutputError, never a silent gap to read as null.
     askNouls.mockRejectedValue(new JevError(401, null, 'unauthorized'))
-    judgeWithGemini
+    judgeWithModel
       .mockImplementationOnce(async (_state: string, questions: Record<string, unknown>) =>
         Object.fromEntries(Object.keys(questions).map((id) => [id, 'yes'])),
       )
@@ -415,7 +415,7 @@ describe('POST …/resumes/[id]/gaps — which judge answered', () => {
     expect(patchResume).not.toHaveBeenCalled()
   })
 
-  it('refuses a 422 rather than masking our own bad question as a Gemini answer', async () => {
+  it('refuses a 422 rather than masking our own bad question as a fallback answer', async () => {
     askNouls.mockRejectedValue(new JevError(422, 'criteria.true', 'criteria.true is required'))
     const res = await post()
     expect(res.status).toBe(422)
@@ -423,13 +423,13 @@ describe('POST …/resumes/[id]/gaps — which judge answered', () => {
       error: 'the judge refused a question (criteria.true)',
       gapsFailed: true,
     })
-    expect(judgeWithGemini).not.toHaveBeenCalled()
+    expect(judgeWithModel).not.toHaveBeenCalled()
     expect(patchResume).not.toHaveBeenCalled()
   })
 
   it('is a 422 when the fallback judge cannot answer either, and nothing is stored', async () => {
     askNouls.mockRejectedValue(new JevError(529, null, 'overloaded'))
-    judgeWithGemini.mockRejectedValue(new FlowOutputError('generateStructured failed after one retry'))
+    judgeWithModel.mockRejectedValue(new FlowOutputError('generateStructured failed after one retry'))
     const res = await post()
     expect(res.status).toBe(422)
     expect(await res.json()).toEqual({

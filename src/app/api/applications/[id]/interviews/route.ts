@@ -1,6 +1,6 @@
 import { runInterviewInterpret } from '@/ai/flows/interviewInterpret'
 import { runPrepBrief } from '@/ai/flows/prepBrief'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { requireUser } from '@/lib/auth'
 import { utcToday } from '@/lib/dates'
 import {
@@ -17,8 +17,8 @@ import type { AppStatus, Application, InterviewRound, PrepBrief } from '@/lib/ty
 
 // The rounds recorded under one application. GET lists them; POST takes the scheduling notice
 // as it arrived — an email, pasted whole — and turns it into a round with a prep brief on it.
-// Node runtime (the default): `@/lib/db` reaches Firestore through firebase-admin and the
-// Genkit calls need it too; requireUser runs before either.
+// Node runtime (the default): `@/lib/db` reaches Firestore through firebase-admin, which needs
+// it; requireUser runs before it and before the Claude calls.
 //
 // The order below is the contract, and it is the same discipline the finalize route follows:
 // the human's own data goes down FIRST and unconditionally. The notice they pasted becomes a

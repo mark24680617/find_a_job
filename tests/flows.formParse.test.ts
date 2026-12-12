@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs'
 import { describe, it, expect, vi } from 'vitest'
+import { toClaudeSchema } from '@/ai/claude'
 import { problemsWith, runFormParse, statedLimits } from '@/ai/flows/formParse'
-import { type GenerateCall } from '@/ai/genkit'
-import { FormParseOutSchema, type FormParseOut } from '@/ai/schemas'
+import type { Part, StructuredCall } from '@/ai/model'
+import { FormParseWireSchema, type FormParseOut, type FormParseWire } from '@/ai/schemas'
+import { answer } from './fixtures/modelAnswer'
 
-// The Genkit call is injected, so this exercises the real prompt, the real schema and the
-// real thinking level — everything except the network.
+// The model call is injected, so this exercises the real prompt, the real schema and the
+// real setting — everything except the network.
 
 const out = {
   questions: [
@@ -22,47 +24,79 @@ const out = {
   scopeEvidence: 'Application for Account Director',
 }
 
-interface SentRequest {
-  system?: string
-  prompt: ({ text?: string } | { media?: { url: string; contentType: string } })[]
-  output: { schema: unknown }
-  config: { thinkingConfig: { thinkingLevel: string } }
-}
+/**
+ * A read as the model sends it: `limit` and `unit` on every question, `null` where there is none.
+ * The fixtures are written as the flow returns them, with those keys absent.
+ */
+const wire = (read: FormParseOut | FormParseWire): FormParseWire => ({
+  ...read,
+  questions: read.questions.map(({ q, constraints: { limit = null, unit = null, ...rest } }) => ({
+    q,
+    constraints: { limit, unit, ...rest },
+  })),
+})
 
-const sent = (generate: { mock: { calls: unknown[][] } }, n = 0) =>
-  generate.mock.calls[n][0] as unknown as SentRequest
+const sent = (generate: { mock: { calls: Parameters<StructuredCall>[] } }, n = 0) => generate.mock.calls[n][0]
 
 describe('runFormParse', () => {
   it('returns the extracted questions and the form scope', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: out }))
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(wire(out))))
     await expect(runFormParse({ text: 'Question 1', images: [] }, generate)).resolves.toEqual(out)
   })
 
-  it('thinks at MEDIUM against the form schema', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: out }))
+  it('asks Opus at high effort against the form schema', async () => {
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(wire(out))))
     await runFormParse({ text: 'Question 1', images: [] }, generate)
 
     const req = sent(generate)
-    expect(req.config).toEqual({ thinkingConfig: { thinkingLevel: 'MEDIUM' } })
-    expect(req.output).toEqual({ schema: FormParseOutSchema })
+    expect(req.setting).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+    expect(req.schema).toBe(FormParseWireSchema)
     expect(req.system).toContain('You read a job-application form')
   })
 
+  // Left optional, these two were the only keys Claude could leave out, and it did: in the owner's
+  // run of 2026-12-10 "Max 500 characters" was missing from 6 reads of 6, second looks told the
+  // limit word for word included (docs/notes/deps.md, "formParse's limits (2026-12-10)").
+  it('sends limit and unit as required, each allowing null, so every question states both', async () => {
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(wire(out))))
+    await runFormParse({ text: 'Question 1', images: [] }, generate)
+
+    type Json = { properties: Record<string, Json>; items: Json; required: string[] }
+    const constraints = (toClaudeSchema(sent(generate).schema) as unknown as Json).properties.questions
+      .items.properties.constraints
+    expect([...constraints.required].sort()).toEqual(['limit', 'required', 'type', 'unit'])
+    expect(constraints.properties.limit).toEqual({ type: ['number', 'null'] })
+    expect(constraints.properties.unit).toEqual({ anyOf: [{ enum: ['words', 'chars'] }, { type: 'null' }] })
+  })
+
+  it('returns a limit and a unit sent as null as no key at all, and keeps both where the read states them', async () => {
+    const read: FormParseWire = {
+      ...out,
+      questions: [
+        { q: out.questions[0].q, constraints: { limit: 500, unit: 'chars', type: 'long-text', required: true } },
+        { q: out.questions[1].q, constraints: { limit: null, unit: null, type: 'short-text', required: false } },
+      ],
+    }
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(read)))
+    // Strictly: a key that holds undefined is still a key, and toEqual would not tell the two apart.
+    await expect(runFormParse({ text: 'Question 1', images: [] }, generate)).resolves.toStrictEqual(out)
+  })
+
   it('sends screenshots as media parts and the pasted text alongside them', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: out }))
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(wire(out))))
     await runFormParse(
       { text: 'Question 1', images: [{ base64: 'c2hvdA==', mime: 'image/png' }] },
       generate,
     )
 
-    expect(sent(generate).prompt).toEqual([
+    expect(sent(generate).parts).toEqual([
       { media: { url: 'data:image/png;base64,c2hvdA==', contentType: 'image/png' } },
       { text: 'Pasted form text:\n<application_form>\nQuestion 1\n</application_form>' },
     ])
   })
 
   it('parses a form given as screenshots alone', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: out }))
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(wire(out))))
     await expect(
       runFormParse({ images: [{ base64: 'c2hvdA==', mime: 'image/webp' }] }, generate),
     ).resolves.toEqual(out)
@@ -70,7 +104,7 @@ describe('runFormParse', () => {
   })
 
   it('refuses an empty form rather than calling the model', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: out }))
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(wire(out))))
     await expect(runFormParse({ images: [] }, generate)).rejects.toThrow(/formParse needs/)
     expect(generate).not.toHaveBeenCalled()
   })
@@ -144,9 +178,10 @@ const COLLAPSED_PROBLEMS = [
 
 const pasted = { text: FORM, images: [] }
 
-const returning = (...outputs: FormParseOut[]) => {
-  const generate = vi.fn<GenerateCall>()
-  for (const output of outputs) generate.mockImplementationOnce(() => Promise.resolve({ output }))
+/** Each read sent as the model sends it (`wire`), one call each, and no call past them. */
+const returning = (...outputs: (FormParseOut | FormParseWire)[]) => {
+  const generate = vi.fn<StructuredCall>()
+  for (const output of outputs) generate.mockImplementationOnce(() => Promise.resolve(answer(wire(output))))
   // Anything past the scripted reads is a call this flow is not allowed to make. Its rejection
   // fails no test by itself: generateStructured retries it, and a second look that cannot be had
   // leaves the first read standing. So every test that scripts its reads here counts the calls.
@@ -155,7 +190,7 @@ const returning = (...outputs: FormParseOut[]) => {
 }
 
 /** The text of a prompt part; a screenshot part carries none. */
-const textOf = (part: SentRequest['prompt'][number] | undefined) =>
+const textOf = (part: Part | undefined) =>
   part && 'text' in part ? (part.text ?? '') : ''
 
 describe('statedLimits', () => {
@@ -395,6 +430,77 @@ describe('problemsWith — the question count', () => {
       'the form has 4 lines that end in a question mark, not counting 2 that name a data field, but only 1 question came back',
     ])
   })
+
+  it('leaves out a voluntary self-identification question, which the prompt has the model skip', () => {
+    // Six lines end in "?", and four ask a self-identification question. Counted, they make the
+    // correct two-question read short, and a second read that added them could pass and be kept.
+    const text = [
+      'Why do you want to join our team? *',
+      'Which of our products would you most like to work on?',
+      'Gender?',
+      'Are you Hispanic/Latino?',
+      'Veteran status?',
+      'Do you have a disability?',
+    ].join('\n')
+    expect(problemsWith(reading(2), { text, images: [] })).toEqual([])
+  })
+
+  it('says how many self-identification lines it left out, beside the data fields', () => {
+    const text = [
+      "What's your email address? *",
+      'Gender? *',
+      'Are you Hispanic or Latino?',
+      'Are you a protected veteran?',
+      'Do you consider yourself to have a disability? (required)',
+      'Why this role?',
+      'When could you start?',
+      'What draws you here?',
+    ].join('\n')
+    expect(problemsWith(reading(1), { text, images: [] })).toEqual([
+      'the form has 3 lines that end in a question mark, not counting 1 that names a data field and 4 that ask a voluntary self-identification question, but only 1 question came back',
+    ])
+  })
+
+  it.each([
+    'Gender?',
+    'Are you Hispanic/Latino?',
+    'Veteran status?',
+    'Do you have a disability?',
+    'What is your race/ethnicity?',
+    'Race?',
+    "What's your gender identity?",
+    'What’s your sex?',
+    'What are your pronouns?',
+    'Are you of Hispanic or Latino origin?',
+    'Do you identify as having a disability?',
+    'Which race/ethnicity best describes you?',
+    'Disability status? *',
+    // The phrasings the review found it missed: the EEO "which of the following", the census
+    // wording, and a numbered line.
+    'Which of the following best describes your gender?',
+    'Are you of Hispanic, Latino, or Spanish origin?',
+    '4. Gender?',
+    '12) Veteran status?',
+  ])('leaves out the self-identification line %j', (line) => {
+    const text = [line, 'Why this role?', 'When could you start?', 'What draws you here?'].join('\n')
+    expect(problemsWith(reading(1), { text, images: [] })).toEqual([
+      'the form has 3 lines that end in a question mark, not counting 1 that asks a voluntary self-identification question, but only 1 question came back',
+    ])
+  })
+
+  it.each([
+    'Describe a race condition you debugged and how you found it?',
+    'How have you supported veterans or people with disabilities on your team?',
+    'Ever fixed a race condition?',
+    'What does disability inclusion mean to you?',
+    'Are you a veteran of early-stage startups?',
+  ])('still counts a real question that only mentions such a word: %j', (line) => {
+    // Each says more than the field asks, so it is a question the candidate gets help with.
+    const text = [line, 'Why this role?', 'When could you start?'].join('\n')
+    expect(problemsWith(reading(1), { text, images: [] })).toEqual([
+      'the form has 3 lines that end in a question mark, but only 1 question came back',
+    ])
+  })
 })
 
 describe('problemsWith — the unit', () => {
@@ -465,18 +571,18 @@ describe('runFormParse — the completeness guard', () => {
 
     const [first, second] = [sent(generate, 0), sent(generate, 1)]
     expect(second.system).toBe(first.system)
-    expect(second.output).toEqual({ schema: FormParseOutSchema })
-    expect(second.config).toEqual({ thinkingConfig: { thinkingLevel: 'MEDIUM' } })
+    expect(second.schema).toBe(FormParseWireSchema)
+    expect(second.setting).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
     // The original form, untouched, and the correction after it.
-    expect(second.prompt.slice(0, -1)).toEqual(first.prompt)
-    const correction = textOf(second.prompt.at(-1))
+    expect(second.parts.slice(0, -1)).toEqual(first.parts)
+    const correction = textOf(second.parts.at(-1))
     expect(correction).toContain(
       '- "Why do you want to work at Marram Systems?": long-text, no limit, required',
     )
     for (const problem of COLLAPSED_PROBLEMS) expect(correction).toContain(`- ${problem}`)
     // A list of what was missed is no leave to add the fields the prompt skips.
     expect(correction.split('\n').at(-2)).toBe(
-      'The rules have not changed: pure data fields (name, email, phone, links, uploads) are still skipped, and a line is not a field just because it ends in a question mark.',
+      'The rules have not changed: pure data fields (name, email, phone, links, uploads) and voluntary self-identification questions (gender, ethnicity, veteran or disability status) are still skipped, and a line is not a field just because it ends in a question mark.',
     )
     expect(correction.split('\n').at(-1)).toBe(
       'Read the whole form again and return every answerable field with the constraints the form states. Return the full structured output.',
@@ -494,8 +600,32 @@ describe('runFormParse — the completeness guard', () => {
     const generate = returning(dropped, fullRead)
     await expect(runFormParse(pasted, generate)).resolves.toEqual(fullRead)
     expect(generate).toHaveBeenCalledTimes(2)
-    expect(textOf(sent(generate, 1).prompt.at(-1))).toContain(
+    expect(textOf(sent(generate, 1).parts.at(-1))).toContain(
       '- the form states "Max 500 characters", but no question carries a limit of 500 characters',
+    )
+  })
+
+  it('finds the same problems in a read that sends its limits as null as in one that leaves them out', async () => {
+    const collapsedOnWire: FormParseWire = {
+      questions: [
+        {
+          q: collapsedRead.questions[0].q,
+          constraints: { limit: null, unit: null, type: 'long-text', required: true },
+        },
+      ],
+      ...scope,
+    }
+    const generate = returning(collapsedOnWire, fullRead)
+    await expect(runFormParse(pasted, generate)).resolves.toEqual(fullRead)
+    expect(generate).toHaveBeenCalledTimes(2)
+
+    // What the guard finds in the collapsed read with its keys left out, and that read echoed back
+    // as having no limit: the correction the first read got before either key was required.
+    const correction = textOf(sent(generate, 1).parts.at(-1))
+    const missed = correction.split('\n').filter((line) => line.startsWith('- the form '))
+    expect(missed).toEqual(problemsWith(collapsedRead, pasted).map((p) => `- ${p}`))
+    expect(correction).toContain(
+      '- "Why do you want to work at Marram Systems?": long-text, no limit, required',
     )
   })
 
@@ -525,8 +655,8 @@ describe('runFormParse — the completeness guard', () => {
 
   it('keeps the first read when the second look cannot be had', async () => {
     const random = vi.spyOn(Math, 'random').mockReturnValue(0)
-    const generate = vi.fn<GenerateCall>()
-    generate.mockImplementationOnce(() => Promise.resolve({ output: collapsedRead }))
+    const generate = vi.fn<StructuredCall>()
+    generate.mockImplementationOnce(() => Promise.resolve(answer(wire(collapsedRead))))
     generate.mockImplementation(() => Promise.reject(new Error('503 Service Unavailable')))
     await expect(runFormParse(pasted, generate)).resolves.toEqual(collapsedRead)
     // The first read, then the second look and the one retry generateStructured gives it.
@@ -535,6 +665,7 @@ describe('runFormParse — the completeness guard', () => {
   })
 
   it('asks once when the first read covers the form', async () => {
+    // Sent as the model now must send it: both limits as numbers, null on the five with none.
     const generate = returning(fullRead)
     await expect(runFormParse(pasted, generate)).resolves.toEqual(fullRead)
     expect(generate).toHaveBeenCalledTimes(1)
@@ -570,6 +701,83 @@ describe('runFormParse — the completeness guard', () => {
   })
 })
 
+// The prompt has the model skip the voluntary self-identification questions: they are the
+// candidate's alone to answer, and no answer to them is drafted or stored. The guard must not
+// undo that by counting them, and a read that returns them anyway has them dropped in code.
+describe('runFormParse — self-identification questions', () => {
+  const SELF_ID_FORM = [
+    'Why do you want to join our team? *',
+    'Which of our products would you most like to work on?',
+    'Gender?',
+    'Are you Hispanic/Latino?',
+    'Veteran status?',
+    'Do you have a disability?',
+  ].join('\n')
+  const real: FormParseOut = {
+    questions: [
+      { q: 'Why do you want to join our team?', constraints: { type: 'long-text', required: true } },
+      {
+        q: 'Which of our products would you most like to work on?',
+        constraints: { type: 'short-text', required: false },
+      },
+    ],
+    ...scope,
+  }
+  const asSelect = (q: string) => ({ q, constraints: { type: 'select' as const, required: false } })
+
+  it('keeps a first read that skips them, and asks no second look', async () => {
+    const generate = returning(real)
+    await expect(runFormParse({ text: SELF_ID_FORM, images: [] }, generate)).resolves.toEqual(real)
+    expect(generate).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops them from a read that returns them, so no answer to them is drafted or stored', async () => {
+    const padded: FormParseOut = {
+      ...real,
+      questions: [
+        ...real.questions,
+        ...['Gender?', 'Are you Hispanic/Latino?', 'Veteran status?', 'Do you have a disability?'].map(asSelect),
+      ],
+    }
+    const generate = returning(padded)
+    await expect(runFormParse({ text: SELF_ID_FORM, images: [] }, generate)).resolves.toEqual(real)
+    expect(generate).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a real question that only mentions such a word', async () => {
+    const read: FormParseOut = {
+      questions: [
+        {
+          q: 'Describe a race condition you debugged and how you found it?',
+          constraints: { type: 'long-text', required: true },
+        },
+        {
+          q: 'How have you supported veterans or people with disabilities on your team?',
+          constraints: { type: 'long-text', required: false },
+        },
+        { q: 'What does disability inclusion mean to you?', constraints: { type: 'long-text', required: false } },
+      ],
+      ...scope,
+    }
+    const generate = returning(read)
+    await expect(runFormParse({ text: 'Question 1', images: [] }, generate)).resolves.toEqual(read)
+    expect(generate).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops one the model returns marked optional or voluntary, or numbered', async () => {
+    const padded: FormParseOut = {
+      ...real,
+      questions: [
+        ...real.questions,
+        ...['Gender (optional)', 'Disability status (voluntary)', '4. Gender?'].map(asSelect),
+      ],
+    }
+    const generate = returning(padded)
+    await expect(runFormParse({ text: SELF_ID_FORM, images: [] }, generate)).resolves.toEqual(real)
+    expect(generate).toHaveBeenCalledTimes(1)
+  })
+})
+
 // The correction grows with the paste: a line per distinct limit it states, quoting the phrase, and
 // a line per question the first read returned. Spelled out whole, the 50,000 counters below, a
 // 488 KB paste, made a 3.6 MB correction, and the 2,000-question read below 2.4 MB. With every line
@@ -577,8 +785,8 @@ describe('runFormParse — the completeness guard', () => {
 // characters however much the paste states.
 describe('runFormParse — the correction, on a hostile paste', () => {
   const CORRECTION_CHARS = 20_000
-  const correctionSent = (generate: { mock: { calls: unknown[][] } }) =>
-    textOf(sent(generate, 1).prompt.at(-1))
+  const correctionSent = (generate: { mock: { calls: Parameters<StructuredCall>[] } }) =>
+    textOf(sent(generate, 1).parts.at(-1))
 
   it('lists ten of the problems and how many more, and still counts them all', async () => {
     const text = Array.from({ length: 50_000 }, (_, i) => `0 / ${i + 1}`).join('\n')

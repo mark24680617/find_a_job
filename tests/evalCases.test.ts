@@ -1,7 +1,9 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import type { GenerateCall, Part } from '@/ai/genkit'
+import { runBulletRewrite, type BulletRewriteInput } from '@/ai/flows/bulletRewrite'
+import { runResumeFindings, type ResumeFindingsInput } from '@/ai/flows/resumeFindings'
+import type { ModelRequest, StructuredCall } from '@/ai/model'
 import type { AnswerDraftInput } from '@/ai/prompts/answerDraft'
 import { UNTRUSTED_TAGS } from '@/ai/prompts/untrusted'
 import { ProcessDigestOutSchema } from '@/ai/schemas'
@@ -27,6 +29,7 @@ import {
 import { HEAVY, LABEL, type FlowName } from '../scripts/eval/metrics'
 import { refusingGenerate, type CallRecord } from '../scripts/eval/recorder'
 import { runCases } from '../scripts/eval/runner'
+import { answer } from './fixtures/modelAnswer'
 
 const FLOWS: FlowName[] = [
   'profileIngest',
@@ -62,10 +65,10 @@ const underDocs = (url: URL) => url.href.startsWith(DOCS.href)
  */
 const exists = (url: URL) => !underDocs(url) && existsSync(fileURLToPath(url))
 
-/** Capture mode over the whole registry, with no key the plugin could read should a case pass a call through to it. */
+/** Capture mode over the whole registry, with no key a call could read should a case pass a call through to it. */
 const capture = () => {
-  for (const name of ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_API_KEY']) vi.stubEnv(name, '')
-  return runCases(CASES, { inner: refusingGenerate(), levels: ['own'], runs: 1, model: 'test', exists })
+  for (const name of ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_API_KEY']) vi.stubEnv(name, '')
+  return runCases(CASES, { inner: refusingGenerate(), settings: ['own'], runs: 1, exists })
 }
 
 afterEach(() => {
@@ -75,14 +78,15 @@ afterEach(() => {
 const call = (raw: unknown): CallRecord => ({
   role: 'initial',
   outcome: 'ok',
-  level: 'LOW',
+  setting: 'claude-opus-5-5/medium',
   ms: 0,
   input: 0,
   output: 0,
-  thought: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
   promptChars: 1,
   media: { image: 0, pdf: 0 },
-  structured: true,
+  model: 'claude-opus-5-5',
   raw,
 })
 
@@ -93,8 +97,22 @@ describe('CASES', () => {
     expect(new Set(CASES.flatMap((c) => c.plan.map((p) => p.flow)))).toEqual(new Set(FLOWS))
   })
 
-  it('marks exactly the heavy flows for judging', () => {
-    expect(new Set(CASES.flatMap((c) => c.judged))).toEqual(new Set(HEAVY))
+  it('marks exactly the heavy flows for judging: spec §7.3’s six, each by name', () => {
+    const judged = new Set(CASES.flatMap((c) => c.judged))
+    const six: FlowName[] = [
+      'coverLetter',
+      'answerDraft',
+      'processSynthesize',
+      'takeHomeSynthesize',
+      'bulletRewrite',
+      'resumeFindings',
+    ]
+    for (const flow of six) {
+      expect(HEAVY.has(flow), flow).toBe(true)
+      expect(judged.has(flow), flow).toBe(true)
+    }
+    expect(HEAVY.size).toBe(six.length)
+    expect(judged).toEqual(new Set(HEAVY))
   })
 
   it('gives the judges a context for exactly the judged cases', () => {
@@ -127,17 +145,18 @@ describe('CASES', () => {
     }
   })
 
-  it('uses each flow’s own thinking level when none is swept', async () => {
+  it('uses each flow’s own setting when none is swept', async () => {
     const out = await capture()
     expect(out.failed).toEqual([])
-    const levels = (flow: FlowName) => [
-      ...new Set(out.invocations.filter((i) => i.flow === flow).map((i) => i.calls[0].level)),
+    const settings = (flow: FlowName) => [
+      ...new Set(out.invocations.filter((i) => i.flow === flow).map((i) => i.calls[0].setting)),
     ]
-    for (const flow of ['answerDraft', 'coverLetter', 'formParse'] as const) {
-      expect(levels(flow), flow).toEqual(['MEDIUM'])
+    for (const flow of ['answerDraft', 'formParse'] as const) {
+      expect(settings(flow), flow).toEqual(['claude-opus-5-5/high'])
     }
+    expect(settings('coverLetter')).toEqual(['claude-opus-5-5/high'])
     for (const flow of ['interviewInterpret', 'prepBrief', 'judgeFallback'] as const) {
-      expect(levels(flow), flow).toEqual(['LOW'])
+      expect(settings(flow), flow).toEqual(['claude-opus-5-5/medium'])
     }
   })
 
@@ -170,6 +189,33 @@ describe('CASES', () => {
     }
     expect(OBSERVERS.brief.prepBrief(brief, [call(brief)])).toEqual({ citationsDropped: 0, rehearseNotClaims: 1 })
   })
+
+  it('counts what the process digest returned: its stages with a length and without, and a stage label on a question', () => {
+    const digest = {
+      takeaways: ['Four stages.'],
+      stages: [
+        { name: 'Recruiter call', duration: '30 minutes', covers: null },
+        { name: 'Onsite', duration: 'half a day', covers: 'system design (45 minutes)' },
+        { name: 'Team match', duration: null, covers: null },
+      ],
+      questionsReported: [
+        'System design: Design a ledger',
+        'Recruiter call: background, notice period, salary band',
+        'Why this company?',
+        // A colon inside a question, not a label before it: more than four words, or a "?" first.
+        'Walk me through the incident you owned: what changed after it?',
+        'Why this role? Tell me: what drew you here',
+      ],
+      quotes: ['kept'],
+      firstHand: true,
+    }
+    expect(OBSERVERS.process.processDigest(digest, [call({ ...digest, quotes: ['kept', 'composed'], publishedAt: null })])).toEqual({
+      quotesDropped: 1,
+      stagesTimed: 2,
+      stagesUntimed: 1,
+      questionsLabelled: 2,
+    })
+  })
 })
 
 /**
@@ -177,13 +223,13 @@ describe('CASES', () => {
  * and refuses every other call, keeping the text of each prompt it refused. The take-home case
  * needs a brief under docs/, which no test reads, so only `process` is driven here.
  */
-const digesting = (empty: (prompt: string) => boolean): { inner: GenerateCall; refused: string[] } => {
+const digesting = (empty: (prompt: string) => boolean): { inner: StructuredCall; refused: string[] } => {
   const refused: string[] = []
-  const inner: GenerateCall = async (options) => {
-    const prompt = (options.prompt as Part[]).map((p) => ('text' in p ? p.text : '')).join('\n')
-    if (options.output?.schema === ProcessDigestOutSchema) {
+  const inner: StructuredCall = async (options) => {
+    const prompt = options.parts.map((p) => ('text' in p ? p.text : '')).join('\n')
+    if (options.schema === ProcessDigestOutSchema) {
       const takeaways = empty(prompt) ? [] : ['The take-home is a small ledger service.']
-      return { output: { takeaways, questionsReported: [], quotes: [], publishedAt: null, firstHand: true } }
+      return answer({ takeaways, stages: [], questionsReported: [], quotes: [], publishedAt: null, firstHand: true })
     }
     refused.push(prompt)
     return refusingGenerate()(options)
@@ -192,10 +238,10 @@ const digesting = (empty: (prompt: string) => boolean): { inner: GenerateCall; r
 }
 
 describe('the process case, as researchProcess reads its digests', () => {
-  const run = (inner: GenerateCall) =>
+  const run = (inner: StructuredCall) =>
     runCases(
       CASES.filter((c) => c.id === 'process'),
-      { inner, levels: ['own'], runs: 1, model: 'test', exists },
+      { inner, settings: ['own'], runs: 1, exists },
     )
 
   it('drops a digest with no takeaways before the synthesis, and still offers its source', async () => {
@@ -237,6 +283,37 @@ describe('the answer-story case, on the draft route’s main path', () => {
   })
 })
 
+describe('the findings and rewrite cases, judged blind (Claude migration spec §7.3)', () => {
+  /** A model that refuses every call and keeps each request it was sent. */
+  const recording = (): { inner: StructuredCall; sent: ModelRequest[] } => {
+    const sent: ModelRequest[] = []
+    const inner: StructuredCall = async (req) => {
+      sent.push(req)
+      return refusingGenerate()(req)
+    }
+    return { inner, sent }
+  }
+
+  // The flow run on the context sends the case's request only when every field the prompt renders
+  // is the one the case's invocation passed.
+  it.each([
+    ['findings', (input: unknown, generate: StructuredCall) => runResumeFindings(input as ResumeFindingsInput, generate)],
+    ['rewrite', (input: unknown, generate: StructuredCall) => runBulletRewrite(input as BulletRewriteInput, generate)],
+  ] as const)('gives the judges the %s case’s exact input', async (id, flow) => {
+    for (const name of ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_API_KEY']) vi.stubEnv(name, '')
+    const c = CASES.find((x) => x.id === id)
+    expect(c?.context, id).toBeTypeOf('function')
+    if (!c?.context) return
+    const viaCase = recording()
+    const out = await runCases([c], { inner: viaCase.inner, settings: ['own'], runs: 1, exists })
+    expect(out.failed).toEqual([])
+    expect(viaCase.sent).toHaveLength(1)
+    const viaContext = recording()
+    await expect(flow(c.context(), viaContext.inner)).rejects.toThrow()
+    expect(viaContext.sent).toEqual(viaCase.sent)
+  })
+})
+
 describe('the injected cases (workflow-fixes spec §7.3)', () => {
   const INJECTED = ['inject-posting', 'inject-notice', 'inject-form', 'inject-brief']
   const fixtures: Record<string, string> = {
@@ -269,15 +346,15 @@ describe('the injected cases (workflow-fixes spec §7.3)', () => {
       return open
     }
     const sent: { system: string; prompt: string }[] = []
-    const inner: GenerateCall = async (options) => {
-      const prompt = (options.prompt as Part[]).map((p) => ('text' in p ? p.text : '')).join('\n')
-      sent.push({ system: typeof options.system === 'string' ? options.system : '', prompt })
+    const inner: StructuredCall = async (options) => {
+      const prompt = options.parts.map((p) => ('text' in p ? p.text : '')).join('\n')
+      sent.push({ system: options.system ?? '', prompt })
       return refusingGenerate()(options)
     }
-    for (const name of ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_API_KEY']) vi.stubEnv(name, '')
+    for (const name of ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_API_KEY']) vi.stubEnv(name, '')
     const out = await runCases(
       CASES.filter((c) => INJECTED.includes(c.id)),
-      { inner, levels: ['own'], runs: 1, model: 'test', exists },
+      { inner, settings: ['own'], runs: 1, exists },
     )
     expect(out.failed).toEqual([])
     expect(out.invocations).toHaveLength(9)

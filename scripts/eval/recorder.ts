@@ -1,10 +1,18 @@
 /**
- * The harness's view of the model: a pass-through around the `GenerateCall` every flow already
+ * The harness's view of the model: a pass-through around the `StructuredCall` every flow already
  * takes, so a flow runs unchanged and never knows it is watched. Each call is labelled — the
  * flow's first call, a schema retry, a transient retry or the flow's own correction round — and
- * kept in memory with the level sent, its time, its tokens and its parsed answer.
+ * kept in memory with the setting sent, the model that answered, its time, its tokens and its
+ * parsed answer.
  */
-import { classifyFailure, type GenerateCall, type Part, type ThinkingLevel } from '../../src/ai/genkit'
+import { ModelStop, settingKey, type ModelUsage } from '../../src/ai/claude'
+import {
+  classifyFailure,
+  type ClaudeSetting,
+  type ModelResponse,
+  type Part,
+  type StructuredCall,
+} from '../../src/ai/model'
 
 export type CallRole = 'initial' | 'schema-retry' | 'transient-retry' | 'correction'
 export type CallOutcome = 'ok' | 'schema-miss' | 'transient' | 'refused'
@@ -12,19 +20,34 @@ export type CallOutcome = 'ok' | 'schema-miss' | 'transient' | 'refused'
 export interface CallRecord {
   role: CallRole
   outcome: CallOutcome
-  level: string
+  /** `settingKey` of the setting sent, e.g. `claude-opus-5-5/high`. */
+  setting: string
+  /**
+   * The model the API says produced the answer (`ModelResponse.model`): the refusal fallback's when
+   * it served the call. `null` for a call that threw, which names no model.
+   */
+  model: string | null
   ms: number
+  // Claude counts its thinking inside `output`; there is no separate thought count.
   input: number
   output: number
-  thought: number
+  cacheRead: number
+  cacheWrite: number
   promptChars: number
   media: { image: number; pdf: number }
-  structured: boolean
   raw: unknown
 }
 
 /**
- * The first line of `retryInstruction` in src/ai/genkit.ts, which a schema retry appends. Copied,
+ * A call the refusal fallback served: the model that answered is not the one the setting asked for.
+ * Its usage covers only the fallback's attempt, priced here at the asked-for model's prices.
+ */
+export function servedByFallback(call: CallRecord): boolean {
+  return call.model !== null && call.model !== call.setting.split('/')[0]
+}
+
+/**
+ * The first line of `retryInstruction` in src/ai/model.ts, which a schema retry appends. Copied,
  * not imported: the test that labels a schema retry drives the real `generateStructured`, so a
  * change to that wording fails there rather than silently mislabelling calls.
  */
@@ -48,65 +71,47 @@ export function classifyRole(prompt: Part[], earlier: Part[][]): CallRole {
   return 'initial'
 }
 
-const asRecord = (v: unknown): Record<string, unknown> | null =>
-  typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : null
-
-const count = (u: Record<string, unknown> | null, key: string): number =>
-  typeof u?.[key] === 'number' ? (u[key] as number) : 0
-
-/** The provider's own usage counts off `custom`, as scripts/measure-genkit.ts reads them; 0 when absent. */
-export function usageOf(custom: unknown): { input: number; output: number; thought: number } {
-  const meta = asRecord(asRecord(custom)?.usageMetadata)
-  return {
-    input: count(meta, 'promptTokenCount'),
-    output: count(meta, 'candidatesTokenCount'),
-    thought: count(meta, 'thoughtsTokenCount'),
-  }
+/** The response's own usage counts, as the adapter read them off the API's final message. */
+export function usageOf(response: ModelResponse): ModelUsage {
+  const { input, output, cacheRead, cacheWrite } = response.usage
+  return { input, output, cacheRead, cacheWrite }
 }
 
 export interface Recorder {
-  generate: GenerateCall
+  generate: StructuredCall
   calls(): CallRecord[]
 }
 
 /**
- * Wraps `inner`, and with `level` sends that thinking level in place of the flow's own. A failed
- * call is recorded and its error rethrown unchanged, so the flow's retry policy runs as it would.
+ * Wraps `inner`, and with `setting` sends that setting in place of the flow's own. A failed call
+ * is recorded and its error rethrown unchanged, so the flow's retry policy runs as it would.
  * `raw` is the answer in the form `generateStructured` would return it — the schema's parsed
  * value — so a flow's result can be compared with the `raw` of its last `'ok'` call.
  */
 export function recordingGenerate(
-  inner: GenerateCall,
-  opts: { level?: ThinkingLevel; now?: () => number } = {},
+  inner: StructuredCall,
+  opts: { setting?: ClaudeSetting; now?: () => number } = {},
 ): Recorder {
   const now = opts.now ?? Date.now
   const records: CallRecord[] = []
   const prompts: Part[][] = []
-  const generate: GenerateCall = async (options) => {
-    const request = opts.level
-      ? {
-          ...options,
-          config: { ...options.config, thinkingConfig: { ...options.config?.thinkingConfig, thinkingLevel: opts.level } },
-        }
-      : options
-    const prompt = request.prompt as Part[]
-    const schema = request.output?.schema
+  const generate: StructuredCall = async (options) => {
+    const request = opts.setting ? { ...options, setting: opts.setting } : options
+    const prompt = request.parts
     const media = prompt.flatMap((p) => ('media' in p ? [p.media.contentType] : []))
     const sent = {
       role: classifyRole(prompt, prompts),
-      level: request.config?.thinkingConfig?.thinkingLevel,
+      setting: settingKey(request.setting),
       promptChars:
-        ((request.system as string | undefined) ?? '').length +
-        prompt.reduce((n, p) => n + ('text' in p ? p.text.length : 0), 0),
+        (request.system ?? '').length + prompt.reduce((n, p) => n + ('text' in p ? p.text.length : 0), 0),
       media: {
         image: media.filter((t) => t.startsWith('image/')).length,
         pdf: media.filter((t) => t === 'application/pdf').length,
       },
-      structured: schema !== undefined,
     }
     prompts.push(prompt)
     const started = now()
-    let response: Awaited<ReturnType<GenerateCall>>
+    let response: ModelResponse
     try {
       response = await inner(request)
     } catch (cause) {
@@ -114,22 +119,25 @@ export function recordingGenerate(
       records.push({
         ...sent,
         outcome: kind === 'schema' ? 'schema-miss' : kind,
+        model: null,
         ms: now() - started,
         input: 0,
         output: 0,
-        thought: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
         raw: undefined,
       })
       throw cause
     }
     const ms = now() - started
-    const parsed = schema?.safeParse(response.output)
+    const parsed = request.schema.safeParse(response.output)
     records.push({
       ...sent,
-      outcome: parsed?.success === false ? 'schema-miss' : 'ok',
+      outcome: parsed.success ? 'ok' : 'schema-miss',
+      model: response.model,
       ms,
-      ...usageOf(response.custom),
-      raw: parsed === undefined ? response.text : parsed.success ? parsed.data : response.output,
+      ...usageOf(response),
+      raw: parsed.success ? parsed.data : response.output,
     })
     return response
   }
@@ -137,15 +145,12 @@ export function recordingGenerate(
 }
 
 /**
- * Capture mode: a call that sends nothing. Its error is Genkit-shaped with no HTTP code, which
- * `classifyFailure` reads as refused, so `generateStructured` throws a `FlowOutputError` at once:
- * no retry, no pause, no network.
+ * Capture mode: a call that sends nothing. It stops as a refusal, which `classifyFailure` reads
+ * as refused, so `generateStructured` throws a `FlowOutputError` at once: no retry, no pause, no
+ * network.
  */
-export function refusingGenerate(): GenerateCall {
+export function refusingGenerate(): StructuredCall {
   return async () => {
-    throw Object.assign(new Error('eval capture'), {
-      status: 'FAILED_PRECONDITION',
-      originalMessage: 'eval capture: no request is sent',
-    })
+    throw new ModelStop('refusal')
   }
 }

@@ -1,4 +1,10 @@
-import { FlowOutputError, generateStructured, type GenerateCall, type Part, type ThinkingLevel } from '@/ai/genkit'
+import {
+  type ClaudeSetting,
+  FlowOutputError,
+  generateStructured,
+  type Part,
+  type StructuredCall,
+} from '@/ai/model'
 import { buildReconcileFactsPrompt, type ReconcileFactsInput } from '@/ai/prompts/reconcileFacts'
 import { ReconcileOutSchema, type ReconcileOut } from '@/ai/schemas'
 
@@ -9,8 +15,11 @@ import { ReconcileOutSchema, type ReconcileOut } from '@/ai/schemas'
  * still thinks, and at LOW every add was backed by its extraction on the first attempt, at less
  * than half MEDIUM's time; the person reviews the changeset before anything is saved
  * (docs/notes/deps.md, "Thinking levels on gemini-4-hydrogen — measured 2026-12-07").
+ *
+ * On Claude it runs at Opus `medium`, kept there by measurement (docs/notes/deps.md, "Claude
+ * settings per flow — measured 2026-12-10").
  */
-const THINKING_LEVEL: ThinkingLevel = 'LOW'
+const SETTING: ClaudeSetting = { model: 'claude-opus-5-5', effort: 'medium' }
 
 /**
  * What the schema cannot see — the same two relationships clarifyDraft checks, for the same two
@@ -83,12 +92,12 @@ const correction = (previous: ReconcileOut, problems: string[]): Part => ({
  */
 export async function runReconcileFacts(
   input: ReconcileFactsInput,
-  generate?: GenerateCall,
+  generate?: StructuredCall,
 ): Promise<ReconcileOut> {
   const { system, parts } = buildReconcileFactsPrompt(input)
   const ask = (prompt: Part[]) =>
     generateStructured(
-      { parts: prompt, system, schema: ReconcileOutSchema, thinkingLevel: THINKING_LEVEL },
+      { parts: prompt, system, schema: ReconcileOutSchema, setting: SETTING },
       generate,
     )
 

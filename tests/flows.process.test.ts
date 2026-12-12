@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs'
 import { runProcessDigest } from '@/ai/flows/processDigest'
 import { runProcessGather } from '@/ai/flows/processGather'
 import { runProcessSynthesize } from '@/ai/flows/processSynthesize'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
+import { answer } from './fixtures/modelAnswer'
 
 const custom = JSON.parse(readFileSync('tests/fixtures/grounding-response.json', 'utf8')) as unknown
 
@@ -27,15 +28,27 @@ describe('runProcessGather', () => {
 describe('runProcessDigest', () => {
   const text = 'The onsite was four rounds. Two coding, one system design, one behavioral.'
   it('keeps only the quotes the text actually contains', async () => {
-    const generate = vi.fn().mockResolvedValue({
-      output: { takeaways: ['Four rounds onsite'], questionsReported: [], quotes: ['Two coding, one system design', 'Five rounds total'], publishedAt: null, firstHand: true },
-    })
+    const generate = vi.fn().mockResolvedValue(
+      answer({ takeaways: ['Four rounds onsite'], stages: [], questionsReported: [], quotes: ['Two coding, one system design', 'Five rounds total'], publishedAt: null, firstHand: true }),
+    )
     const res = await runProcessDigest({ company: 'M', title: 't', text }, generate)
     expect(res.quotes).toEqual(['Two coding, one system design'])
-    expect(generate.mock.calls[0][0].config.thinkingConfig).toEqual({ thinkingLevel: 'LOW' })
+    expect(generate.mock.calls[0][0].setting).toEqual({ model: 'claude-opus-5-5', effort: 'medium' })
+  })
+  it('returns each stage as the model gave it, a null length or contents included', async () => {
+    const stages = [
+      { name: 'Recruiter call', duration: '30 minutes', covers: 'background and salary band' },
+      { name: 'System design', duration: null, covers: 'Design a ledger' },
+    ]
+    const generate = vi.fn().mockResolvedValue(
+      answer({ takeaways: ['Four rounds onsite'], stages, questionsReported: ['Design a ledger'], quotes: [], publishedAt: null, firstHand: true }),
+    )
+    const res = await runProcessDigest({ company: 'M', title: 't', text }, generate)
+    expect(res.stages).toEqual(stages)
+    expect(res.questionsReported).toEqual(['Design a ledger'])
   })
   it('turns a null publishedAt into undefined', async () => {
-    const generate = vi.fn().mockResolvedValue({ output: { takeaways: ['x'], questionsReported: [], quotes: [], publishedAt: null, firstHand: false } })
+    const generate = vi.fn().mockResolvedValue(answer({ takeaways: ['x'], stages: [], questionsReported: [], quotes: [], publishedAt: null, firstHand: false }))
     const res = await runProcessDigest({ company: 'M', title: 't', text }, generate)
     expect(res.publishedAt).toBeUndefined()
   })
@@ -52,25 +65,25 @@ describe('runProcessSynthesize', () => {
     timeline: null, askRecruiter: ['Is there a take-home?'], caveats: ['One source.'],
   }
   it('returns the map with nullable fields mapped to optional', async () => {
-    const generate = vi.fn().mockResolvedValue({ output: good })
+    const generate = vi.fn().mockResolvedValue(answer(good))
     const map = await runProcessSynthesize(input, generate)
     expect(map.stages[0].duration).toBe('30 min')
     expect(map.timeline).toBeUndefined()
     expect(map.takeHome.timeBudget).toBeUndefined()
-    expect(generate.mock.calls[0][0].config.thinkingConfig).toEqual({ thinkingLevel: 'MEDIUM' })
+    expect(generate.mock.calls[0][0].setting).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
   })
   it('sends a guard rejection back once, then accepts the corrected map', async () => {
     const bad = { ...good, stages: [{ ...good.stages[0], sourceIds: ['s9'] }] }
-    const generate = vi.fn().mockResolvedValueOnce({ output: bad }).mockResolvedValueOnce({ output: good })
+    const generate = vi.fn().mockResolvedValueOnce(answer(bad)).mockResolvedValueOnce(answer(good))
     const map = await runProcessSynthesize(input, generate)
     expect(map.stages[0].sourceIds).toEqual(['s1'])
     expect(generate).toHaveBeenCalledTimes(2)
-    const retryParts = generate.mock.calls[1][0].prompt as { text: string }[]
+    const retryParts = generate.mock.calls[1][0].parts as { text: string }[]
     expect(retryParts.at(-1)?.text).toContain('s9')
   })
   it('fails after a second guard rejection', async () => {
     const bad = { ...good, stages: [{ ...good.stages[0], sourceIds: ['s9'] }] }
-    const generate = vi.fn().mockResolvedValue({ output: bad })
+    const generate = vi.fn().mockResolvedValue(answer(bad))
     await expect(runProcessSynthesize(input, generate)).rejects.toBeInstanceOf(FlowOutputError)
   })
 })

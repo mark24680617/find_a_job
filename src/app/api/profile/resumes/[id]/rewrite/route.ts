@@ -1,5 +1,5 @@
 import { runBulletRewrite } from '@/ai/flows/bulletRewrite'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { entryLine } from '@/ai/prompts/nouls'                    // R17
 import type { BulletRewriteOut } from '@/ai/schemas'
 import { requireUser } from '@/lib/auth'
@@ -10,7 +10,7 @@ import { visibleText } from '@/lib/resume/checks'                 // R43
 import { permitRefusal, resumeToolsEnabled, takePermit, TOOLS_OFF_MESSAGE } from '@/lib/resume/meter'   // R49
 
 // A rewrite PROPOSAL. Node runtime (the default): `@/lib/db` reaches Firestore through
-// firebase-admin and the Genkit call needs it too; requireUser runs before either.
+// firebase-admin, which needs it; requireUser runs before it and before the Claude call.
 //
 // This route writes NOTHING. It is the reconcileFacts disposition, for the same reason: the
 // resume is the candidate's document, the model's sentences are a suggestion about it, and the

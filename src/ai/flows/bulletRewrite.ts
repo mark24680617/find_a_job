@@ -1,16 +1,25 @@
-import { FlowOutputError, generateStructured, type GenerateCall, type Part, type ThinkingLevel } from '@/ai/genkit'
+import {
+  type ClaudeSetting,
+  FlowOutputError,
+  generateStructured,
+  type Part,
+  type StructuredCall,
+} from '@/ai/model'
 import { BANNED_PHRASES, bannedIn, buildBulletRewritePrompt } from '@/ai/prompts/bulletRewrite'   // bannedIn: R33
 import { BulletRewriteOutSchema, type BulletRewriteOut } from '@/ai/schemas'
 import type { AnsweredAsk, Fact } from '@/lib/types'
 
 /**
- * MEDIUM, on the same deps.md evidence as the letter: with no thinking, 8 of 8 replay letters
- * invented claims about the candidate, and at MEDIUM none did ("Thinking levels per flow —
- * evaluated 2026-09-14"). Inventing a claim about the candidate is exactly the failure a
- * rewritten bullet is exposed to, and it is the one the Y rule below cannot always catch: a
- * fabricated action carries no digit.
+ * MEDIUM on Gemini, on the same deps.md evidence as the letter: with no thinking, 8 of 8 replay
+ * letters invented claims about the candidate, and at MEDIUM none did ("Thinking levels per flow —
+ * evaluated 2026-09-14"). Inventing a claim about the candidate is exactly the failure a rewritten
+ * bullet is exposed to, and it is the one the Y rule below cannot always catch: a fabricated action
+ * carries no digit.
+ *
+ * On Claude it runs at Opus `high`, kept there by measurement (docs/notes/deps.md, "Claude
+ * settings per flow — measured 2026-12-10").
  */
-const THINKING_LEVEL: ThinkingLevel = 'MEDIUM'
+const SETTING: ClaudeSetting = { model: 'claude-opus-5-5', effort: 'high' }
 
 export interface BulletRewriteInput {
   resumeText: string
@@ -45,7 +54,7 @@ export function digitTokens(text: string): string[] {
 // (Task E1), beside the list they match against, and are imported above.
 
 /**
- * What the schema cannot see. Genkit checks the SHAPE — a bullet id looks like `b7`, a citation
+ * What the schema cannot see. Zod checks the SHAPE — a bullet id looks like `b7`, a citation
  * is three strings — and shape is where its knowledge ends. It cannot know that `f9` names no
  * fact in this bank, that a claimSpan appears nowhere in the sentence it claims to mark, or
  * that 18,000 came from nowhere at all.
@@ -167,12 +176,12 @@ const correction = (previous: BulletRewriteOut, problems: string[]): Part => ({
  */
 export async function runBulletRewrite(
   input: BulletRewriteInput,
-  generate?: GenerateCall,
+  generate?: StructuredCall,
 ): Promise<BulletRewriteOut> {
   const { system, parts } = buildBulletRewritePrompt(input)
   const ask = (prompt: Part[]) =>
     generateStructured(
-      { parts: prompt, system, schema: BulletRewriteOutSchema, thinkingLevel: THINKING_LEVEL },
+      { parts: prompt, system, schema: BulletRewriteOutSchema, setting: SETTING },
       generate,
     )
 

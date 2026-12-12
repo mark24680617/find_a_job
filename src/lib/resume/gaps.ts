@@ -4,7 +4,7 @@ import { skillMatches } from '@/lib/resume/skillMatch'
 import type { Application, BulletJudgement, GapsResult } from '@/lib/types'
 
 /**
- * The Gaps arithmetic (spec §6.2). Pure: no Firestore, no model, no vendor. There is no Gemini
+ * The Gaps arithmetic (spec §6.2). Pure: no Firestore, no model, no vendor. There is no writing
  * flow in Gaps at all — the route reads the postings, the fact bank and the resume, the judge
  * answers one yes/no per skill, and everything on screen after that is `.length` and a bucket
  * decided here.
@@ -105,7 +105,7 @@ export function demandedSkills(
 }
 
 /**
- * The three buckets of spec §6.2, which ARE the arithmetic — there is no Gemini flow in Gaps:
+ * The three buckets of spec §6.2, which ARE the arithmetic — there is no writing flow in Gaps:
  *
  *   1  in the postings and evidenced in the resume
  *   2  in the postings and in the fact bank, but not visible in the resume → shown on the page

@@ -7,7 +7,7 @@ import type { Changeset, ClarifyQuestion, Fact } from '@/lib/types'
 // module scope and throws outside a browser. Nothing under test touches it.
 vi.mock('@/lib/firebase/client', () => ({ auth: {} }))
 
-import { ReconcilePanel } from '@/components/profile/ReconcilePanel'
+import { ReconcilePanel, firstReadStages } from '@/components/profile/ReconcilePanel'
 
 /**
  * The moment between reading a document and believing it. What is checked here is that the
@@ -217,5 +217,28 @@ describe('ReconcilePanel — where it is mounted', () => {
     expect(html).toContain('<h2 id="reconcile-heading"')
     // Focusable either way: opening the panel moves focus to its title.
     expect(html).toContain('tabindex="-1"')
+  })
+})
+
+describe('the first read, narrated on the profile page', () => {
+  // The read is `profileIngest`, then `reconcileFacts`, and every line after the first names the
+  // second, so none may show before the fastest measured read could have ended (docs/notes/deps.md,
+  // "Waits on Claude"): 12.8 s for a short paste, 29.2 s for a whole resume pasted as text, which
+  // stands in for a PDF until one is timed on Claude.
+  it('waits out a whole resume before it says it is comparing', () => {
+    const [first, ...later] = firstReadStages('pdf')
+    expect(first).toEqual({ at: 0, text: 'Reading your resume…' })
+    expect(later.length).toBeGreaterThan(0)
+    for (const stage of later) expect(stage.at).toBeGreaterThanOrEqual(29_200)
+  })
+
+  it.each([
+    ['url', 'Fetching that page…'],
+    ['notes', 'Reading your notes…'],
+  ] as const)('waits out a short read (%s)', (source, text) => {
+    const [first, ...later] = firstReadStages(source)
+    expect(first).toEqual({ at: 0, text })
+    expect(later.length).toBeGreaterThan(0)
+    for (const stage of later) expect(stage.at).toBeGreaterThanOrEqual(12_800)
   })
 })

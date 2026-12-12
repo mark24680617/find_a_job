@@ -1,27 +1,21 @@
 import { describe, it, expect, vi } from 'vitest'
 import { runMockDebrief, type MockDebriefInput } from '@/ai/flows/mockDebrief'
 import { runMockTurn, type MockTurnInput } from '@/ai/flows/mockTurn'
-import { FlowOutputError, type GenerateCall } from '@/ai/genkit'
+import { FlowOutputError, type ModelRequest, type StructuredCall } from '@/ai/model'
 import { MockDebriefOutSchema, MockTurnOutSchema } from '@/ai/schemas'
 import type { ReportedQuestion } from '@/lib/practice'
 import type { Fact, MockTurn, ParsedJob } from '@/lib/types'
+import { answer } from './fixtures/modelAnswer'
 
-// The Genkit call is injected, so these exercise the real prompts, the real schemas, the real
-// thinking levels and the real guards — everything except the network. What is being pinned is that a
+// The model call is injected, so these exercise the real prompts, the real schemas, the real
+// settings and the real guards — everything except the network. What is being pinned is that a
 // citation the reported list cannot vouch for, a quote the candidate did not write, a
 // rehearsal line that is not one of their facts, and code read outside a coding round never
 // leave the flow, whatever the model returned.
 
-interface SentRequest {
-  system?: string
-  prompt: { text?: string }[]
-  output: { schema: unknown }
-  config: { thinkingConfig: { thinkingLevel: string } }
-}
+const sent = (generate: { mock: { calls: Parameters<StructuredCall>[] } }) => generate.mock.calls[0][0]
 
-const sent = (generate: { mock: { calls: unknown[][] } }) => generate.mock.calls[0][0] as SentRequest
-
-const textOf = (req: SentRequest) => req.prompt.map((p) => p.text ?? '').join('\n')
+const textOf = (req: ModelRequest) => req.parts.map((p) => ('text' in p ? p.text : '')).join('\n')
 
 const parsed: ParsedJob = {
   company: 'Marram Systems',
@@ -76,18 +70,18 @@ const turnInput: MockTurnInput = {
 const aQuestion = { say: 'Tell me about a system you owned end to end.', sourceId: null, kind: 'question' as const }
 
 describe('runMockTurn', () => {
-  it('thinks at LOW against the turn schema', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: aQuestion }))
+  it('asks Opus at medium effort against the turn schema', async () => {
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(aQuestion)))
     await runMockTurn(turnInput, generate)
 
     const req = sent(generate)
-    expect(req.config).toEqual({ thinkingConfig: { thinkingLevel: 'LOW' } })
-    expect(req.output).toEqual({ schema: MockTurnOutSchema })
+    expect(req.setting).toEqual({ model: 'claude-opus-5-5', effort: 'medium' })
+    expect(req.schema).toBe(MockTurnOutSchema)
     expect(req.system).toContain("You are the interviewer for one stage of one company's loop")
   })
 
   it('sends the stage, the reported questions, the count and a snippet-free fact summary', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: aQuestion }))
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(aQuestion)))
     await runMockTurn(turnInput, generate)
 
     const text = textOf(sent(generate))
@@ -100,18 +94,18 @@ describe('runMockTurn', () => {
   })
 
   it('keeps a citation whose reported question is in the turn, wrapped across lines', async () => {
-    const generate = vi.fn<GenerateCall>(() =>
-      Promise.resolve({
-        output: { say: 'One people report from this round:\nWalk me through the\nledger rewrite.', sourceId: 's1', kind: 'question' },
-      }),
+    const generate = vi.fn<StructuredCall>(() =>
+      Promise.resolve(
+        answer({ say: 'One people report from this round:\nWalk me through the\nledger rewrite.', sourceId: 's1', kind: 'question' }),
+      ),
     )
     const out = await runMockTurn(turnInput, generate)
     expect(out.sourceId).toBe('s1')
   })
 
   it('drops a sourceId the turn does not actually quote, and keeps the question', async () => {
-    const generate = vi.fn<GenerateCall>(() =>
-      Promise.resolve({ output: { say: 'Tell me about the ledger rewrite.', sourceId: 's1', kind: 'question' } }),
+    const generate = vi.fn<StructuredCall>(() =>
+      Promise.resolve(answer({ say: 'Tell me about the ledger rewrite.', sourceId: 's1', kind: 'question' })),
     )
     const out = await runMockTurn(turnInput, generate)
     expect(out.sourceId).toBeNull()
@@ -119,15 +113,15 @@ describe('runMockTurn', () => {
   })
 
   it('turns a second consecutive follow-up into a question, so the six-question count moves', async () => {
-    const generate = vi.fn<GenerateCall>(() =>
-      Promise.resolve({ output: { say: 'And what did that cost you?', sourceId: null, kind: 'follow-up' } }),
+    const generate = vi.fn<StructuredCall>(() =>
+      Promise.resolve(answer({ say: 'And what did that cost you?', sourceId: null, kind: 'follow-up' })),
     )
     const out = await runMockTurn({ ...turnInput, transcript: afterFollowUp }, generate)
     expect(out.kind).toBe('question')
   })
 
   it('fails after a second miss rather than storing a turn the schema refused', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: { say: '', sourceId: null, kind: 'question' } }))
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer({ say: '', sourceId: null, kind: 'question' })))
     await expect(runMockTurn(turnInput, generate)).rejects.toBeInstanceOf(FlowOutputError)
     expect(generate).toHaveBeenCalledTimes(2)
   })
@@ -159,19 +153,19 @@ const debriefOut = {
 }
 
 describe('runMockDebrief', () => {
-  it('thinks at LOW against the debrief schema', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: debriefOut }))
+  it('asks Opus at medium effort against the debrief schema', async () => {
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(debriefOut)))
     await runMockDebrief(debriefInput, generate)
 
     const req = sent(generate)
-    expect(req.config).toEqual({ thinkingConfig: { thinkingLevel: 'LOW' } })
-    expect(req.output).toEqual({ schema: MockDebriefOutSchema })
+    expect(req.setting).toEqual({ model: 'claude-opus-5-5', effort: 'medium' })
+    expect(req.schema).toBe(MockDebriefOutSchema)
     expect(req.system).toContain('You debrief a mock interview for the candidate who just gave it')
     expect(textOf(req)).toContain('Candidate: I led it over two quarters.')
   })
 
   it('drops a sentence the candidate never wrote, a rehearsal line that is not a fact, and code outside coding', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: debriefOut }))
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(debriefOut)))
     const out = await runMockDebrief(debriefInput, generate)
 
     expect(out.answers).toHaveLength(1)
@@ -183,13 +177,13 @@ describe('runMockDebrief', () => {
   })
 
   it('keeps the code notes in a coding round', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: debriefOut }))
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(debriefOut)))
     const out = await runMockDebrief({ ...debriefInput, mode: 'coding' }, generate)
     expect(out.code).toEqual({ strengths: ['Clear names.'], gaps: ['No empty-input case.'] })
   })
 
   it('fails after a second miss rather than returning half a debrief', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: { overall: 'x' } }))
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer({ overall: 'x' })))
     await expect(runMockDebrief(debriefInput, generate)).rejects.toBeInstanceOf(FlowOutputError)
     expect(generate).toHaveBeenCalledTimes(2)
   })

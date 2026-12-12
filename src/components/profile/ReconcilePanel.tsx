@@ -60,6 +60,26 @@ const RECONCILING = [
 
 const SAVING = [{ at: 0, text: 'Adding these to your profile…' }] as const
 
+/**
+ * The first read's lines, which the profile page narrates because this panel is not on screen
+ * yet. The read is `profileIngest`, then `reconcileFacts`, and the two later lines name the
+ * second, so each waits for the first's measured p50 on Claude (docs/notes/deps.md, "Waits on
+ * Claude"): about 14 seconds for a short paste, and about 30 for a whole resume. That one is a
+ * resume pasted as text, standing in for a PDF until a PDF read is timed on Claude.
+ */
+export function firstReadStages(source: 'pdf' | 'url' | 'notes') {
+  const readMs = source === 'pdf' ? 30_000 : 15_000
+  return [
+    {
+      at: 0,
+      text:
+        source === 'pdf' ? 'Reading your resume…' : source === 'url' ? 'Fetching that page…' : 'Reading your notes…',
+    },
+    { at: readMs, text: 'Comparing with what I already know…' },
+    { at: readMs + 10_000, text: 'Almost there — working out what would change…' },
+  ]
+}
+
 export function ReconcilePanel({
   round,
   headingLevel = 'h2',

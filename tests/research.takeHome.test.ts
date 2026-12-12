@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import type { TakeHomeSynthesizePromptInput } from '@/ai/prompts/takeHomeSynthesize'
 import type { TakeHomeDigestOut } from '@/ai/schemas'
 import type { GatherInput, ReadInput } from '@/lib/research/pipeline'

@@ -116,7 +116,7 @@ const colourHidden = (resume: StoredResume): number[] =>
 
 /**
  * The bullets the model may be shown. §8: hidden text is excluded from every model input on this
- * feature, JEV's state and Gemini's parts alike — a bullet sitting on a line the page does not
+ * feature, JEV's state and Claude's parts alike — a bullet sitting on a line the page does not
  * render is exactly where an injected instruction would be written.
  */
 export function visibleBullets(resume: StoredResume): StoredResume['bullets'] {

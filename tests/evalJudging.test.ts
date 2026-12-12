@@ -10,19 +10,20 @@ const seeded = (s: number) => () => ((s = (s * 1103515245 + 12345) % 2 ** 31) / 
 // Each output is unique and carries none of the words an item must not name.
 const sources: JudgeItem[] = (
   [
-    ['letter', 'LOW'],
-    ['letter', 'MEDIUM'],
-    ['letter', 'HIGH'],
-    ['answer-form', 'LOW'],
-    ['answer-form', 'MEDIUM'],
-    ['answer-form', 'HIGH'],
+    ['letter', 'claude-opus-5-5/medium'],
+    ['letter', 'claude-opus-5-5/high'],
+    ['letter', 'claude-sonnet-5-5/xhigh'],
+    ['answer-form', 'claude-opus-5-5/medium'],
+    ['answer-form', 'claude-opus-5-5/high'],
+    ['answer-form', 'claude-sonnet-5-5/xhigh'],
   ] as const
-).map(([caseId, level], n) => ({
+).map(([caseId, setting], n) => ({
   caseId,
   flow: caseId === 'letter' ? 'coverLetter' : 'answerDraft',
-  level,
+  setting,
   run: (n % 2) + 1,
-  model: 'gemini-4-hydrogen',
+  // The model that served the answer: here once the refusal fallback.
+  model: n === 4 ? 'claude-opus-4-8' : setting.split('/')[0],
   output: { text: `Dear team, draft number ${n}.` },
 }))
 const contexts = {
@@ -36,12 +37,12 @@ const KEY_EXISTS = 'the judging key file already exists'
 const refused = new Error(OUTSIDE)
 
 describe('blindExport', () => {
-  it('names no level, model or run in an item', () => {
+  it('names no setting, model or run in an item', () => {
     const exp = blindExport(sources, contexts, seeded(1))
     expect(exp.items).toHaveLength(sources.length)
     for (const item of exp.items) {
       const json = JSON.stringify(item)
-      for (const word of ['LOW', 'MEDIUM', 'HIGH', 'gemini', '"run"']) expect(json).not.toContain(word)
+      for (const word of ['claude', 'opus', 'sonnet', 'medium', 'high', '"setting"', '"model"', '"run"']) expect(json).not.toContain(word)
     }
   })
 
@@ -60,15 +61,15 @@ describe('blindExport', () => {
   })
 
   it('shuffles', () => {
-    const pairs = (exp: BlindExport) => exp.items.map((i) => `${i.content.caseId}/${exp.key[i.content.id].level}`)
+    const pairs = (exp: BlindExport) => exp.items.map((i) => `${i.content.caseId}/${exp.key[i.content.id].setting}`)
     const once = pairs(blindExport(sources, contexts, seeded(7)))
-    expect(once).not.toEqual(sources.map((s) => `${s.caseId}/${s.level}`))
+    expect(once).not.toEqual(sources.map((s) => `${s.caseId}/${s.setting}`))
     expect(pairs(blindExport(sources, contexts, seeded(7)))).toEqual(once)
   })
 
   it('shuffles by Fisher–Yates exactly', () => {
     // sources[0..2] are A, B, C. Worked by hand from [A, B, C]: i = 2 swaps with j2, then i = 1 with j1.
-    const [A, B, C] = ['LOW', 'MEDIUM', 'HIGH']
+    const [A, B, C] = sources.slice(0, 3).map((s) => s.setting)
     const orders: [number, number, string[]][] = [
       [0, 0, [B, C, A]],
       [0, 1, [C, B, A]],
@@ -80,7 +81,7 @@ describe('blindExport', () => {
     for (const [j2, j1, order] of orders) {
       const draws = [(j2 + 0.5) / 3, (j1 + 0.5) / 2, ...[0, 1, 2].flatMap((k) => Array<number>(8).fill(k / 16))]
       const exp = blindExport(sources.slice(0, 3), contexts, () => draws.shift() as number)
-      expect(exp.items.map((i) => exp.key[i.content.id].level), `j2 ${j2}, j1 ${j1}`).toEqual(order)
+      expect(exp.items.map((i) => exp.key[i.content.id].setting), `j2 ${j2}, j1 ${j1}`).toEqual(order)
     }
   })
 

@@ -7,7 +7,8 @@
  */
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { GEMINI_MODEL, classifyFailure, type GenerateCall } from '../../src/ai/genkit'
+import { MAX_TOKENS, type ClaudeModel } from '../../src/ai/claude'
+import { classifyFailure, type ModelResponse, type StructuredCall } from '../../src/ai/model'
 import {
   approvalProblem,
   approveFigure,
@@ -17,55 +18,37 @@ import {
   parseArgs,
   redact,
   resultsFileProblem,
+  settingsFlag,
   uncoveredCases,
   type EvalArgs,
 } from './args'
 import { compare, deafMetrics, resultsOf, writeBaseline, type Baseline } from './baseline'
 import { CASES } from './cases'
-import { DEFAULT_ASSUMPTIONS, PRICED_MODEL, PRICE_PER_M, assumptionsFrom, costUsd, estimate, formatEstimate, plannedFrom } from './estimate'
+import {
+  DEFAULT_ASSUMPTIONS,
+  FALLBACK_PRICE_FACTOR,
+  PRICED_MODELS,
+  assumptionsFrom,
+  costUsd,
+  estimate,
+  formatEstimate,
+  plannedFrom,
+} from './estimate'
 import { blindExport, judgingDirProblem, writeBlindExport } from './judging'
-import type { FlowName, Results } from './metrics'
-import { refusingGenerate, usageOf } from './recorder'
+import { RESULTS_MODEL, type FlowName, type Results } from './metrics'
+import { refusingGenerate, servedByFallback } from './recorder'
 import { caseErrorLabel, runCases, type EvalCase } from './runner'
 
 type Say = (line: string) => void
 
 const num = (n: number | null): string => (n === null ? '-' : String(Math.round(n * 1e4) / 1e4))
 
-/** The model's default output cap (docs/notes/deps.md): the most output one call can be billed for. */
-const WORST_CASE_OUTPUT_TOKENS = 65_536
-
 /**
- * The provider's own counts for one call, off its response (a resolved call's, or the one Genkit
- * keeps on an empty or blocked answer's error), or null when it gave none to trust: a usage object
- * with a prompt and a total count, every count in it a finite number of at least 0. A total is at
- * least the prompt on any real call, so it is never left out as a count of 0 is. A thought count may
- * be absent, as the API leaves out a count of 0; a candidates count only when the answer is known to
- * be empty, its text `''`, since a non-empty answer is billed candidates. Output is charged as what
- * was billed: the larger of candidates plus thoughts and total less prompt, so a total without its
- * split is still charged, as output.
+ * The most one call billed without a usable usage report can have cost: the adapter's `max_tokens`
+ * of output at `model`'s prices. The request's input is not sized here: a few cents at most, beside
+ * the output's $1.28 at Opus.
  */
-function reportedUsage(response: unknown): { input: number; output: number; thought: number } | null {
-  const { custom } = (response ?? {}) as { custom?: unknown }
-  // Genkit's `text` is a getter, and it throws on a message without a content array. Such an answer
-  // is not known to be empty, and the throw goes no further: it never takes the place of a resolved
-  // call or of the error a call threw.
-  let empty = false
-  try {
-    empty = (response as { text?: unknown } | null | undefined)?.text === ''
-  } catch {
-    empty = false
-  }
-  const meta = (custom as { usageMetadata?: unknown } | null | undefined)?.usageMetadata
-  if (typeof meta !== 'object' || meta === null) return null
-  const { promptTokenCount, candidatesTokenCount, thoughtsTokenCount, totalTokenCount } = meta as Record<string, unknown>
-  const count = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0
-  if (!count(promptTokenCount) || !count(totalTokenCount) || [candidatesTokenCount, thoughtsTokenCount].some((n) => n !== undefined && !count(n))) return null
-  if (candidatesTokenCount === undefined && !empty) return null
-  const { input, output, thought } = usageOf(custom)
-  const billed = Math.max(output + thought, (totalTokenCount as number) - input)
-  return { input, output: billed - thought, thought }
-}
+const worstCase = (model: ClaudeModel) => costUsd(model, { input: 0, output: MAX_TOKENS, cacheRead: 0, cacheWrite: 0 })
 
 /** A value as one shell word: single-quoted unless every character is plainly safe. */
 const shellWord = (value: string): string => (/^[A-Za-z0-9._/=,-]+$/.test(value) ? value : `'${value.replace(/'/g, `'\\''`)}'`)
@@ -91,13 +74,13 @@ function readChecked<T>(path: string, problemOf: (value: unknown) => string | nu
 export async function runCommand(
   argv: string[],
   deps: {
-    inner: GenerateCall
+    inner: StructuredCall
     now: () => Date
     print: (line: string) => void
     repoRoot: string
     hasKey: boolean
     random: () => number
-    /** Removes the key names the Gemini plugin reads at call time: `'all'` of them, or the two fallbacks to `GEMINI_API_KEY`. */
+    /** Removes the key names a call reads at call time: `'all'` of them, or the Gemini plugin's two fallbacks to `GEMINI_API_KEY`. */
     scrubKeys: (which: 'all' | 'fallbacks') => void
     /**
      * Reads one line typed at the interactive terminal the run was started at, null on end of input
@@ -121,42 +104,44 @@ export async function runCommand(
   if (args.mode === 'write-baseline') return writeBaselineFrom(args.baselineFrom as [string, string], registry, deps.repoRoot, say)
   if (args.mode === 'compare') return compareWith(args, registry, deps.repoRoot, say)
 
-  const stale = modelProblem(GEMINI_MODEL, PRICED_MODEL)
-  if (stale) {
-    say(stale)
-    return 1
-  }
   let assumptions = DEFAULT_ASSUMPTIONS
   if (args.estimateFrom !== undefined) {
+    // `resultsFileProblem` refuses a file from before Claude: its token counts do not transfer.
     const measured = readChecked<Results>(args.estimateFrom, resultsFileProblem, say)
     if (!measured) return 1
-    if (measured.model !== GEMINI_MODEL) {
-      say(`--estimate-from was measured on ${measured.model}, and the app now calls ${GEMINI_MODEL}: its token counts do not transfer`)
-      return 1
-    }
     assumptions = assumptionsFrom(measured)
   }
 
-  // Computed once: the paid run runs exactly the cases, levels and runs the estimate priced.
+  // Computed once: the paid run runs exactly the cases, settings and runs the estimate priced.
   const { cases: only, flows } = args
   const cases = registry.filter(
     (c) => (only === 'all' || only.includes(c.id)) && (flows === 'all' || c.plan.some((p) => flows.includes(p.flow))),
   )
-  // Explicit levels with `--flows` sweep the named flows alone: every other step of their cases runs
-  // at its own level, priced, paid for and bounded as any step, but neither recorded nor exported.
-  const swept = flows !== 'all' && !args.levels.includes('own') ? flows : undefined
+  // Explicit settings with `--flows` sweep the named flows alone: every other step of their cases runs
+  // at its own setting, priced, paid for and bounded as any step, but neither recorded nor exported.
+  const swept = flows !== 'all' && !args.settings.includes('own') ? flows : undefined
   const kept = (flow: FlowName) => swept === undefined || swept.includes(flow)
   const clock = () => deps.now().getTime()
-  // Request sizes depend on neither the level nor the run, so one capture at each flow's own level prices them all.
-  const captured = await runCases(cases, { inner: refusingGenerate(), levels: ['own'], runs: 1, model: GEMINI_MODEL, now: clock })
+  // Request sizes depend on neither the setting nor the run, so one capture at each flow's own setting prices them all.
+  const captured = await runCases(cases, { inner: refusingGenerate(), settings: ['own'], runs: 1, now: clock })
   if (captured.failed.length > 0) {
     // A case that fails here would fail in the paid run, and a plan built without it understates.
     for (const f of captured.failed) say(`capture failed for case ${f.caseId}: ${f.error}`)
     return 1
   }
-  const planned = plannedFrom(cases, captured, args.levels, swept)
+  const planned = plannedFrom(cases, captured, args.settings, swept)
   if (planned.length === 0) {
     say('nothing to run: no case in scope has an invocation to make')
+    return 1
+  }
+  // Every model the run would send, each flow's own included, read off the plan: one without
+  // prices would be priced at nothing, so nothing is priced or sent.
+  const noPrices = modelProblem(
+    planned.map((p) => p.setting.slice(0, p.setting.indexOf('/'))),
+    PRICED_MODELS,
+  )
+  if (noPrices) {
+    say(noPrices)
     return 1
   }
   const priced = estimate(planned, args.runs, assumptions, captured.skipped)
@@ -169,7 +154,7 @@ export async function runCommand(
     }
     const scope: [string, string][] = [
       ['--approve', approveFigure(priced.totalCeilingUsd)],
-      ['--levels', args.levels.join(',')],
+      ['--settings', settingsFlag(args.settings)],
       ['--runs', String(args.runs)],
       ...(flows === 'all' ? [] : [['--flows', flows.join(',')] as [string, string]]),
       ...(only === 'all' ? [] : [['--cases', only.join(',')] as [string, string]]),
@@ -185,7 +170,7 @@ export async function runCommand(
     return 1
   }
   if (!deps.hasKey) {
-    say('no GEMINI_API_KEY in the environment: launch with npx tsx --env-file=.env.local scripts/eval-flows.ts …')
+    say('no ANTHROPIC_API_KEY in the environment: launch with npx tsx --env-file=.env.local scripts/eval-flows.ts …')
     return 1
   }
   const out = resolve(deps.repoRoot, args.out)
@@ -239,38 +224,62 @@ export async function runCommand(
     return 1
   }
 
-  // The approval is a stop, not only a check: the estimate's output and thought tokens are guesses.
-  // The total is what the provider reported plus the worst case for each call billed without a
-  // usable report. Once it is not under the approved figure — a total that is not a number never
-  // is — no further call is sent; each is refused as capture mode refuses, so the app's retry
-  // policy throws at once and never pauses.
+  // The approval is a stop, not only a check: the estimate's output and thinking tokens are guesses.
+  // The total is what the provider reported, at the prices of the model each setting asked for, plus
+  // what was billed beyond those reports, assumed at the worst case. Once it is not under the
+  // approved figure — a total that is not a number never is — no further call is sent; each is
+  // refused as capture mode refuses, so the app's retry policy throws at once and never pauses.
   const approve = args.approve as number
   const withhold = refusingGenerate()
-  // The request's input is not sized here: a few cents at most, beside the output's $0.49.
-  const worstCase = costUsd({ input: 0, output: WORST_CASE_OUTPUT_TOKENS, thought: 0 })
   let recorded = 0
+  let assumed = 0
   let assumedCalls = 0
   let notSent = 0
   let overPlan: string | null = null
-  const inner: GenerateCall = async (options) => {
+  const inner: StructuredCall = async (options) => {
     if (overPlan !== null) return withhold(options)
-    if (!(recorded + assumedCalls * worstCase < approve)) {
+    if (!(recorded + assumed < approve)) {
       notSent++
       return withhold(options)
     }
-    let response: Awaited<ReturnType<GenerateCall>>
+    const { model } = options.setting
+    let response: ModelResponse
     try {
       response = await deps.inner(options)
     } catch (error) {
-      // Genkit keeps an empty or blocked answer's response on its error; its schema check keeps none.
-      const carried = reportedUsage((error as { detail?: { response?: unknown } } | null)?.detail?.response)
-      if (carried) recorded += costUsd(carried)
-      else if (classifyFailure(error) === 'schema') assumedCalls++
+      // Each of these was billed, and the adapter's error keeps none of the usage. An answer that was
+      // not JSON or was cut off at the cap: one attempt. A refusal: two, the requested model's and
+      // then the fallback's, which also refused, at up to FALLBACK_PRICE_FACTOR times the price. Any
+      // other failure with no HTTP status: one, as generation may have begun — an `error` event
+      // partway through a stream (an error type), a connection dropped mid-stream (the SDK's
+      // `APIConnectionError`, a null type), or a stream that failed any other way (a plain
+      // `AnthropicError`). A connection that failed before any answer is the same
+      // `APIConnectionError`, and counting it too errs high. An HTTP error was refused before any
+      // generation, and the adapter's `NotSent` was raised before any request was sent: neither is
+      // counted.
+      const { name, stopReason, status } = (error ?? {}) as { name?: unknown; stopReason?: unknown; status?: unknown }
+      const attempts =
+        name === 'ModelStop' && stopReason === 'refusal'
+          ? 1 + FALLBACK_PRICE_FACTOR
+          : classifyFailure(error) === 'schema' || (status === undefined && name !== 'NotSent')
+            ? 1
+            : 0
+      if (attempts > 0) {
+        assumedCalls++
+        assumed += worstCase(model) * attempts
+      }
       throw error
     }
-    const used = reportedUsage(response)
-    if (used) recorded += costUsd(used)
-    else assumedCalls++
+    const cost = costUsd(model, response.usage)
+    recorded += cost
+    if (response.model !== model) {
+      // The refusal fallback served it. Its usage covers the fallback's attempt alone, billed at the
+      // fallback's dearer prices, and leaves out the requested model's refused attempt before it.
+      // The cost reported stays at the requested model's prices; the stop also counts the
+      // difference, and that attempt at the worst case.
+      assumedCalls++
+      assumed += cost * (FALLBACK_PRICE_FACTOR - 1) + worstCase(model)
+    }
     return response
   }
   // The approval covers the planned invocations only. A throw here leaves `invoke` and lands in
@@ -282,14 +291,13 @@ export async function runCommand(
   const unpriced = new Set(captured.skipped.map((s) => s.caseId))
   const run = await runCases(cases.filter((c) => !unpriced.has(c.id)), {
     inner,
-    levels: args.levels,
+    settings: args.settings,
     runs: args.runs,
-    model: GEMINI_MODEL,
     now: clock,
     swept,
     onInvocation: (i, pass) => {
       // The plan bound first: it is the only thing here allowed to throw, and it throws last. It
-      // counts per pass, not per level sent: a step a scoped sweep does not name sends its own level in every pass.
+      // counts per pass, not per setting sent: a step a scoped sweep does not name sends its own setting in every pass.
       const key = `${i.caseId} ${pass} ${i.run} ${i.flow}`
       made.set(key, (made.get(key) ?? 0) + 1)
       const planned = cases.find((c) => c.id === i.caseId)?.plan.reduce((t, p) => t + (p.flow === i.flow ? p.count : 0), 0) ?? 0
@@ -297,7 +305,7 @@ export async function runCommand(
       overPlan ??= over
       try {
         say(
-          `${i.caseId} ${i.flow} ${i.level} run ${i.run}: ${i.calls.map((c) => c.role).join(', ') || 'no call'}, ${i.seconds.toFixed(1)} s${kept(i.flow) ? '' : ' (own level, not recorded)'}`,
+          `${i.caseId} ${i.flow} ${i.setting} run ${i.run}: ${i.calls.map((c) => c.role).join(', ') || 'no call'}, ${i.seconds.toFixed(1)} s${kept(i.flow) ? '' : ' (own setting, not recorded)'}`,
         )
       } catch {
         // A closed output (`| head`, a dead `tee`) must not fail a case that was paid for.
@@ -309,14 +317,13 @@ export async function runCommand(
 
   const skipped = [...captured.skipped, ...run.skipped].map((s) => s.caseId)
   const results = resultsOf({
-    model: GEMINI_MODEL,
+    model: RESULTS_MODEL,
     runAt,
     runs: args.runs,
     cases: cases.map((c) => c.id).filter((id) => !skipped.includes(id)),
     skipped,
     invocations: run.invocations.filter((i) => kept(i.flow)),
   })
-  const assumed = assumedCalls * worstCase
   let code = 0
   const written: string[] = []
   const write = (file: string, value: unknown) => {
@@ -338,7 +345,7 @@ export async function runCommand(
     write('results.partial.json', { ...results, partial: true })
     if (run.failed.length > 0) {
       write('failed.json', run.failed.map((f) => ({ ...f, error: redact(f.error) })))
-      for (const f of run.failed) say(`failed: case ${f.caseId}, level ${f.level}, run ${f.run}: ${f.error}`)
+      for (const f of run.failed) say(`failed: case ${f.caseId}, setting ${f.setting}, run ${f.run}: ${f.error}`)
     }
     if (overPlan !== null) say(`${overPlan}: no further call was sent`)
     if (!answered) say('no call was answered: check the key — nothing here is a measurement')
@@ -381,11 +388,17 @@ export async function runCommand(
   }
 
   const calls = run.invocations.flatMap((i) => i.calls)
-  const tokens = (key: 'input' | 'output' | 'thought') => calls.reduce((t, c) => t + c[key], 0)
+  const tokens = (key: 'input' | 'output' | 'cacheRead' | 'cacheWrite') => calls.reduce((t, c) => t + c[key], 0)
   say(`invocations recorded: ${run.invocations.length}, refused: ${run.invocations.filter((i) => i.refused !== null).length}`)
-  say(`tokens: ${tokens('input')} input, ${tokens('output')} output, ${tokens('thought')} thought`)
-  say(`cost: at least $${recorded.toFixed(4)} at $${PRICE_PER_M.input.toFixed(2)} / $${PRICE_PER_M.output.toFixed(2)} per million tokens (a call that throws records no tokens)`)
-  if (assumedCalls > 0) say(`plus $${assumed.toFixed(4)} assumed for ${assumedCalls} calls that were billed without a usable usage report`)
+  say(`tokens: ${tokens('input')} input, ${tokens('output')} output, ${tokens('cacheRead')} cache read, ${tokens('cacheWrite')} cache write`)
+  say(`cost: at least $${recorded.toFixed(4)} at each requested model's prices (a call that throws records no tokens)`)
+  if (assumedCalls > 0) say(`plus $${assumed.toFixed(4)} assumed for ${assumedCalls} calls billed beyond what their usage report shows`)
+  const rescued = calls.filter(servedByFallback).length
+  if (rescued > 0) {
+    say(
+      `a fallback model served ${rescued} calls: their cost is approximate, priced at the requested model's prices without the attempt the fallback replaced`,
+    )
+  }
   if (notSent === 0 && !(recorded + assumed < approve)) {
     say(`the cost passed the approved $${approve.toFixed(2)} on the last call: $${(recorded + assumed).toFixed(4)}`)
   }
@@ -434,7 +447,7 @@ function writeBaselineFrom([aPath, bPath]: [string, string], registry: EvalCase[
       ? 'these rates cannot fail at this baseline, their noise reaching the end of their range:'
       : 'every gated rate can fail at this baseline',
   )
-  for (const d of deaf) say(`- ${d.flow} ${d.level} ${d.metric}: ${num(d.value)} ± ${num(d.noise)}`)
+  for (const d of deaf) say(`- ${d.flow} ${d.setting} ${d.metric}: ${num(d.value)} ± ${num(d.noise)}`)
   return 0
 }
 
@@ -457,7 +470,7 @@ function compareWith(args: EvalArgs, registry: EvalCase[], repoRoot: string, say
   const kind = rows.filter((r) => r.flow === '' && (r.metric === 'model' || r.metric === 'runs'))
   const rest = rows.filter((r) => !kind.includes(r))
   for (const r of [...kind, ...verdicts.flatMap((verdict) => rest.filter((row) => row.verdict === verdict))]) {
-    say(`${r.verdict.padEnd(7)} ${[r.flow, r.level, r.metric].filter(Boolean).join(' ')}: run ${num(r.value)}, baseline ${num(r.baseline)} ± ${num(r.noise)}`)
+    say(`${r.verdict.padEnd(7)} ${[r.flow, r.setting, r.metric].filter(Boolean).join(' ')}: run ${num(r.value)}, baseline ${num(r.baseline)} ± ${num(r.noise)}`)
   }
   say(verdicts.map((verdict) => `${rows.filter((r) => r.verdict === verdict).length} ${verdict}`).join(', '))
   // `missing` counts rows, not gaps, so only whether it is 0 means anything.

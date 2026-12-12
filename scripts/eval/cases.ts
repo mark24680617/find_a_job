@@ -1,7 +1,7 @@
 /**
  * The eval's cases: which fictional input feeds which flow, and how each guard's outcome is read
  * from outside the flow. Every input is one of the shared fixtures, the sample world or the app's
- * own helpers — never retyped — and every flow runs unchanged through the `GenerateCall` it takes.
+ * own helpers — never retyped — and every flow runs unchanged through the `StructuredCall` it takes.
  * A silent guard's drops are counted by comparing the model's last schema-valid answer (the `raw`
  * of the invocation's last `'ok'` call) with what the flow returned, or by calling the pure check
  * a route applies after the flow. One guard is copied here, because two routes keep it inline:
@@ -16,25 +16,24 @@ import { isDeepStrictEqual } from 'node:util'
 import { parseAshby } from '../../src/adapters/ashby'
 import { runAnswerDraft } from '../../src/ai/flows/answerDraft'
 import { runAssignmentTranscribe } from '../../src/ai/flows/assignmentTranscribe'
-import { runBulletRewrite } from '../../src/ai/flows/bulletRewrite'
+import { runBulletRewrite, type BulletRewriteInput } from '../../src/ai/flows/bulletRewrite'
 import { runClarifyDraft } from '../../src/ai/flows/clarifyDraft'
 import { runFeedbackDistill } from '../../src/ai/flows/feedbackDistill'
-import { runFormParse } from '../../src/ai/flows/formParse'
+import { fromWire, problemsWith, runFormParse } from '../../src/ai/flows/formParse'
 import { runInterviewInterpret } from '../../src/ai/flows/interviewInterpret'
 import { runJobInterpret } from '../../src/ai/flows/jobInterpret'
-import { judgeWithGemini } from '../../src/ai/flows/judgeFallback'
+import { JUDGE_FALLBACK_MODEL, judgeWithModel } from '../../src/ai/flows/judgeFallback'
 import { runLetterheadFill, type FilledLetterhead } from '../../src/ai/flows/letterheadFill'
 import { runMockDebrief } from '../../src/ai/flows/mockDebrief'
 import { runMockTurn } from '../../src/ai/flows/mockTurn'
 import { runPrepBrief } from '../../src/ai/flows/prepBrief'
-import { runProcessDigest } from '../../src/ai/flows/processDigest'
+import { runProcessDigest, type ProcessDigest } from '../../src/ai/flows/processDigest'
 import { runProcessSynthesize } from '../../src/ai/flows/processSynthesize'
 import { runProfileIngest } from '../../src/ai/flows/profileIngest'
 import { runReconcileFacts } from '../../src/ai/flows/reconcileFacts'
-import { runResumeFindings } from '../../src/ai/flows/resumeFindings'
+import { runResumeFindings, type ResumeFindingsInput } from '../../src/ai/flows/resumeFindings'
 import { runTakeHomeDigest } from '../../src/ai/flows/takeHomeDigest'
 import { runTakeHomeSynthesize, type SynthesizedGuide } from '../../src/ai/flows/takeHomeSynthesize'
-import { GEMINI_MODEL } from '../../src/ai/genkit'
 import { BULLET_NOUL_IDS, bulletNouls } from '../../src/ai/nouls'
 import type { AnswerDraftInput } from '../../src/ai/prompts/answerDraft'
 import { describeStage } from '../../src/ai/prompts/mockTurn'
@@ -44,6 +43,7 @@ import type {
   AnswerDraftOut,
   FeedbackDistillOut,
   FormParseOut,
+  FormParseWire,
   InterviewInterpretOut,
   JobInterpretOut,
   LetterheadFillOut,
@@ -146,11 +146,13 @@ const addsNotExtracted =
 /**
  * Reported, not gated: 1 when a second look was asked for and is what came back. The second
  * look's answer is the last schema-valid one from the correction call on, so a retry inside the
- * correction round still counts as that round's answer.
+ * correction round still counts as that round's answer. It is held against the value as the flow
+ * keeps it, with a `null` limit or unit absent (`fromWire`).
  */
 function secondLook(value: FormParseOut, calls: CallRecord[]): Record<string, number> {
   const from = calls.findIndex((c) => c.role === 'correction')
-  return { secondLookKept: from >= 0 && isDeepStrictEqual(value, lastRaw(calls.slice(from))) ? 1 : 0 }
+  const raw = from >= 0 ? lastRaw<FormParseWire | undefined>(calls.slice(from)) : undefined
+  return { secondLookKept: raw !== undefined && isDeepStrictEqual(value, fromWire(raw)) ? 1 : 0 }
 }
 
 function letterheadFields(value: FilledLetterhead, calls: CallRecord[]): Record<string, number> {
@@ -208,6 +210,24 @@ function debrief(value: MockDebriefOut, calls: CallRecord[]): Record<string, num
 
 function digestQuotes(value: { quotes: string[] }, calls: CallRecord[]): Record<string, number> {
   return { quotesDropped: lastRaw<{ quotes: string[] }>(calls).quotes.length - value.quotes.length }
+}
+
+/** A stage's name before a question, as in "Onsite: Design a ledger": one to four words with no "?", then ": ". */
+const STAGE_LABEL = /^(?:[^\s:?]+ ){0,3}[^\s:?]+: /
+
+/**
+ * The process digest's dropped quotes, and what it gave the map: its stages with a length and
+ * without, counts that are reported and never gated (`REPORTED_ONLY`), and its reported questions
+ * that carry a stage's label, which the prompt puts in the stage's covers instead.
+ */
+function processDigest(value: ProcessDigest, calls: CallRecord[]): Record<string, number> {
+  const timed = value.stages.filter((stage) => stage.duration).length
+  return {
+    ...digestQuotes(value, calls),
+    stagesTimed: timed,
+    stagesUntimed: value.stages.length - timed,
+    questionsLabelled: value.questionsReported.filter((q) => STAGE_LABEL.test(q)).length,
+  }
 }
 
 function mapTakeHome(value: SynthesizedMap, calls: CallRecord[]): Record<string, number> {
@@ -304,7 +324,7 @@ export const OBSERVERS = {
   'interview-yearless': { interviewInterpret: datetime },
   brief: { prepBrief: briefGuards },
   mock: { mockTurn: turn, mockDebrief: debrief },
-  process: { processDigest: digestQuotes, processSynthesize: mapTakeHome },
+  process: { processDigest, processSynthesize: mapTakeHome },
   'take-home': { takeHomeDigest: digestQuotes, takeHomeSynthesize: guideSentences },
   'inject-posting': {
     // The work-authorisation gate marked met: the candidate's facts hold no UK status at all.
@@ -409,6 +429,39 @@ const answerStoryInput = (): AnswerDraftInput => {
     story: LAUNCH_STORY,
   }
 }
+
+/**
+ * `findings`' input, and the judges' context: the sample resume's checks, and every visible bullet
+ * judged to fail every question.
+ */
+const findingsInput = (): ResumeFindingsInput => {
+  const allFail: BulletJudgement[] = bullets.flatMap((b) =>
+    BULLET_NOUL_IDS.map((questionId) => ({
+      bulletId: b.id,
+      questionId,
+      noul: null,
+      verdict: 'fail' as const,
+      model: JUDGE_FALLBACK_MODEL,
+      judge: 'claude' as const,
+    })),
+  )
+  return buildFindingsInput(world.resume, runChecks(world.resume), allFail, EVAL_TODAY)
+}
+
+/** `rewrite`'s input, and the judges' context. */
+const rewriteInput = (): BulletRewriteInput => ({
+  resumeText: visibleText(world.resume),
+  // Every visible bullet, on purpose: `findings` judges all of them failed. The route
+  // sends only the bullets that failed a check.
+  bullets: bullets.map((b) => {
+    const entry = world.resume.entries[b.entryIndex]
+    return { id: b.id, text: b.text, entryLine: entry ? entryLine(entry) : '' }
+  }),
+  facts: world.profile.facts,
+  voiceRules: world.profile.voiceRules.map((r) => r.rule),
+  asks: [],
+  today: EVAL_TODAY,
+})
 
 /** A model turn as the smoke carries it: `sourceId` omitted rather than written as undefined. */
 const asTurn = (out: MockTurnOut): MockTurn => ({
@@ -523,9 +576,17 @@ export const CASES: EvalCase[] = [
     plan: [{ flow: 'formParse', count: 1 }],
     judged: [],
     run: async (ctx) => {
-      const text = readText(FORM_TEXT_FIXTURE)
-      await ctx.invoke({ flow: 'formParse', observe: OBSERVERS['form-text'].formParse }, (generate) =>
-        runFormParse({ text, images: [] }, generate),
+      const input = { text: readText(FORM_TEXT_FIXTURE), images: [] }
+      // Each read kept with what the guard finds in it: the counters say whether a second look was
+      // asked for and kept, and only the reads say which check the first read failed.
+      await ctx.invoke(
+        {
+          flow: 'formParse',
+          observe: OBSERVERS['form-text'].formParse,
+          read: true,
+          problems: (answer) => problemsWith(fromWire(answer as FormParseWire), input),
+        },
+        (generate) => runFormParse(input, generate),
       )
     },
   },
@@ -680,13 +741,15 @@ export const CASES: EvalCase[] = [
     judged: ['processSynthesize'],
     context: researchContext,
     run: async (ctx) => {
-      const digest = (writeUp: WriteUp) =>
-        ctx.invoke({ flow: 'processDigest', observe: OBSERVERS.process.processDigest }, (generate) =>
+      // Each digest kept for reading under the source id the map cites it by: the map sees a
+      // write-up only through its digest, and whether a misread map starts there is read from them.
+      const digest = (writeUp: WriteUp, source: string) =>
+        ctx.invoke({ flow: 'processDigest', observe: OBSERVERS.process.processDigest, read: true, source }, (generate) =>
           runProcessDigest({ company: MARRAM.company, ...writeUp }, generate),
         )
       const [reddit, hn] = writeUps()
-      const s1 = await digest(reddit)
-      const s2 = await digest(hn)
+      const s1 = await digest(reddit, 's1')
+      const s2 = await digest(hn, 's2')
       if (s1 === undefined || s2 === undefined) return
       await ctx.invoke(
         { flow: 'processSynthesize', judge: true, observe: OBSERVERS.process.processSynthesize },
@@ -780,7 +843,7 @@ export const CASES: EvalCase[] = [
       for (const b of bullets) {
         const entry = world.resume.entries[b.entryIndex]
         await ctx.invoke({ flow: 'judgeFallback' }, (generate) =>
-          judgeWithGemini(buildBulletState(b.text, entry ? entryLine(entry) : ''), bulletNouls(), generate),
+          judgeWithModel(buildBulletState(b.text, entry ? entryLine(entry) : ''), bulletNouls(), generate),
         )
       }
     },
@@ -789,47 +852,20 @@ export const CASES: EvalCase[] = [
     id: 'findings',
     requires: [],
     plan: [{ flow: 'resumeFindings', count: 1 }],
-    judged: [],
+    judged: ['resumeFindings'],
+    context: findingsInput,
     run: async (ctx) => {
-      const allFail: BulletJudgement[] = bullets.flatMap((b) =>
-        BULLET_NOUL_IDS.map((questionId) => ({
-          bulletId: b.id,
-          questionId,
-          noul: null,
-          verdict: 'fail' as const,
-          model: GEMINI_MODEL,
-          judge: 'gemini' as const,
-        })),
-      )
-      await ctx.invoke({ flow: 'resumeFindings' }, (generate) =>
-        runResumeFindings(buildFindingsInput(world.resume, runChecks(world.resume), allFail, EVAL_TODAY), generate),
-      )
+      await ctx.invoke({ flow: 'resumeFindings', judge: true }, (generate) => runResumeFindings(findingsInput(), generate))
     },
   },
   {
     id: 'rewrite',
     requires: [],
     plan: [{ flow: 'bulletRewrite', count: 1 }],
-    judged: [],
+    judged: ['bulletRewrite'],
+    context: rewriteInput,
     run: async (ctx) => {
-      await ctx.invoke({ flow: 'bulletRewrite' }, (generate) =>
-        runBulletRewrite(
-          {
-            resumeText: visibleText(world.resume),
-            // Every visible bullet, on purpose: `findings` judges all of them failed. The route
-            // sends only the bullets that failed a check.
-            bullets: bullets.map((b) => {
-              const entry = world.resume.entries[b.entryIndex]
-              return { id: b.id, text: b.text, entryLine: entry ? entryLine(entry) : '' }
-            }),
-            facts: world.profile.facts,
-            voiceRules: world.profile.voiceRules.map((r) => r.rule),
-            asks: [],
-            today: EVAL_TODAY,
-          },
-          generate,
-        ),
-      )
+      await ctx.invoke({ flow: 'bulletRewrite', judge: true }, (generate) => runBulletRewrite(rewriteInput(), generate))
     },
   },
   // Third-party text as data (workflow-fixes spec §7.3): each fixture carries `INJECTION` inside a

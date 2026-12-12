@@ -19,6 +19,7 @@ vi.mock('@/lib/db', () => ({ getApplication, updateApplication }))
 vi.mock('@/ai/flows/formParse', () => ({ runFormParse }))
 
 import { POST } from '@/app/api/applications/[id]/questions/parse/route'
+import { FlowOutputError } from '@/ai/model'
 
 const parsed: ParsedJob = {
   company: 'TRM Labs',
@@ -107,6 +108,22 @@ describe('POST .../questions/parse — what it accepts', () => {
     expect(runFormParse).not.toHaveBeenCalled()
   })
 
+  // Past 20 images in one request the Claude API holds every image to a stricter size, so a
+  // request that sends more is refused here rather than sent and refused there.
+  it('400s more than 20 screenshots, without touching the model', async () => {
+    const res = await POST(post({ images: Array.from({ length: 21 }, () => png) }), ctx('app-1'))
+    expect(res.status).toBe(400)
+    await expect(res.json()).resolves.toEqual({ error: 'send at most 20 images' })
+    expect(runFormParse).not.toHaveBeenCalled()
+    expect(updateApplication).not.toHaveBeenCalled()
+  })
+
+  it('takes 20 screenshots', async () => {
+    const images = Array.from({ length: 20 }, () => png)
+    expect((await POST(post({ images }), ctx('app-1'))).status).toBe(200)
+    expect(runFormParse).toHaveBeenCalledWith({ text: undefined, images })
+  })
+
   it('accepts pasted text alone, screenshots alone, and both together', async () => {
     for (const body of [{ text: 'Q1' }, { images: [png] }, { text: 'Q1', images: [png] }]) {
       expect((await POST(post(body), ctx('app-1'))).status).toBe(200)
@@ -137,6 +154,17 @@ describe('POST .../questions/parse — what it accepts', () => {
       expect((await POST(post({ text: 'Q1', append: bad }), ctx('app-1'))).status).toBe(400)
     }
     expect(runFormParse).not.toHaveBeenCalled()
+    expect(updateApplication).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST .../questions/parse — when the model fails', () => {
+  // Not a 500, whose logged `cause` chain carries the SDK's error and a fragment of the answer.
+  it('turns a flow that failed twice into a 422 with its message, writing nothing', async () => {
+    runFormParse.mockRejectedValue(new FlowOutputError('generateStructured failed after one retry (HTTP 529)'))
+    const res = await POST(post({ text: 'Why us?' }), ctx('app-1'))
+    expect(res.status).toBe(422)
+    await expect(res.json()).resolves.toEqual({ error: 'generateStructured failed after one retry (HTTP 529)' })
     expect(updateApplication).not.toHaveBeenCalled()
   })
 })

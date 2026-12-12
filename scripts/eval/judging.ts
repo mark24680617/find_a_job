@@ -1,7 +1,7 @@
 /**
  * The blind judging export for the heavy flows: each output in a file of its own under a random id,
  * in a shuffled order, beside one file per case holding the fictional input it must be faithful to.
- * No item names the thinking level, model or run that produced it. Only the key maps the ids back,
+ * No item names the setting, model or run that produced it. Only the key maps the ids back,
  * and it is written beside the judging directory (`<dir>-key.json`), not in it: the judges are agents
  * with file tools, so the directory they are handed must hold nothing that could unblind them. This
  * is the one place model outputs are written to disk, and only under the git-ignored `evals/out/`.
@@ -18,7 +18,7 @@ import type { JudgeItem } from './runner'
 export interface BlindExport {
   items: { file: string; content: { id: string; caseId: string; output: unknown } }[]
   contexts: { file: string; content: { caseId: string; input: unknown } }[]
-  key: Record<string, { flow: string; level: string; run: number; model: string }>
+  key: Record<string, { flow: string; setting: string; run: number; model: string }>
 }
 
 const OUTSIDE = 'the judging export is written only under evals/out/'
@@ -38,7 +38,7 @@ export function blindExport(items: JudgeItem[], contexts: Record<string, unknown
   for (const item of shuffled) {
     const id = drawId(random, exp.key)
     exp.items.push({ file: `item-${id}.json`, content: { id, caseId: item.caseId, output: item.output } })
-    exp.key[id] = { flow: item.flow, level: item.level, run: item.run, model: item.model }
+    exp.key[id] = { flow: item.flow, setting: item.setting, run: item.run, model: item.model }
   }
   for (const caseId of contexts ? new Set(items.map((i) => i.caseId)) : []) {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(caseId)) throw new Error(`case id ${caseId} is not a safe file name`)

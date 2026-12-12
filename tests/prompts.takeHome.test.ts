@@ -50,8 +50,10 @@ Rules:
    could not settle. Not the deadline: the round already asks for that. Nor a choice the brief
    deliberately leaves to the candidate: a brief that says the format or the tool is theirs to
    pick has answered it, and asking it back asks for the choice to be taken away.
-5. caveats state plainly the age and thinness of the evidence and what it rests on, as the
-   line "What the evidence rests on" gives it.
+5. caveats tell the candidate, plainly, how many reports the evidence rests on, as the line
+   "What the evidence rests on" gives it, and how old and thin they are. Leave out whether web
+   search ran: that is how this run went, not something the candidate can act on, and the page
+   already says when the web could not be reached.
 6. Say nothing about the candidate, in any field. This is about the assignment and the
    company.
 7. Never name an input label ("grounded", "digest", "observation", "notes") in any field: say
@@ -151,7 +153,7 @@ describe('parts', () => {
       {
         text:
           'Source ids you may cite: s1, s4, s7\n' +
-          'What the evidence rests on: web search ran; the evidence is 2 short findings from web search and 2 write-ups read in full.',
+          'What the evidence rests on: the evidence is 2 short findings from web search and 2 write-ups read in full.',
       },
     ])
   })
@@ -193,8 +195,10 @@ describe('parts', () => {
       grounded: false,
     })
     expect(parts[4]).toEqual({
-      text: 'Source ids you may cite: s1, s2\nWhat the evidence rests on: web search was unavailable for this run; the evidence is 2 write-ups read in full.',
+      text: 'Source ids you may cite: s1, s2\nWhat the evidence rests on: the evidence is 2 write-ups read in full.',
     })
     expect(parts.map((p) => ('text' in p ? p.text : '')).join('\n')).not.toMatch(/grounded/i)
+    // Nor whether web search ran: every guide repeated "web search was unavailable for this run".
+    expect(parts.map((p) => ('text' in p ? p.text : '')).join('\n')).not.toMatch(/web search ran|unavailable/)
   })
 })

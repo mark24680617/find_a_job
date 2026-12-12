@@ -1,11 +1,12 @@
 /**
- * The loop around the recorder: every case at every thinking level, `runs` times, in sequence —
+ * The loop around the recorder: every case at every setting, `runs` times, in sequence —
  * one model call at a time. Each flow invocation gets a recorder of its own and is timed whole,
  * retries and their pauses included. A case whose input file is absent is skipped, not failed.
  */
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import type { GenerateCall, ThinkingLevel } from '../../src/ai/genkit'
+import { settingKey } from '../../src/ai/claude'
+import type { ClaudeSetting, StructuredCall } from '../../src/ai/model'
 import { invocationOf, type FlowName, type Invocation } from './metrics'
 import { recordingGenerate, type CallRecord } from './recorder'
 
@@ -25,6 +26,18 @@ export interface InvokeOptions<T> {
    * one; the text can, so a count that is not 0 is checked against it.
    */
   read?: boolean
+  /**
+   * With `read`, the flow's own guard, run on each answer kept for reading: what it finds is written
+   * beside that answer as `problems`, so a correction round can be read — which check the first
+   * answer failed, and whether the second fixed it. Only schema-valid answers are kept, so only
+   * they are checked.
+   */
+  problems?: (answer: unknown) => string[]
+  /**
+   * With `read`, the source the invocation read, written beside what it keeps: a case that runs one
+   * flow on two inputs (the process case's digests, `s1` and `s2`) otherwise leaves two items alike.
+   */
+  source?: string
   /** Reads the flow's value, so it runs only when the flow returned one. */
   observe?: (value: T, calls: CallRecord[]) => Record<string, number>
   /**
@@ -37,7 +50,7 @@ export interface InvokeOptions<T> {
 
 export interface CaseContext {
   /** Runs one flow invocation; its value, or `undefined` when the flow threw. */
-  invoke<T>(opts: InvokeOptions<T>, run: (generate: GenerateCall) => Promise<T>): Promise<T | undefined>
+  invoke<T>(opts: InvokeOptions<T>, run: (generate: StructuredCall) => Promise<T>): Promise<T | undefined>
 }
 
 export interface EvalCase {
@@ -56,8 +69,10 @@ export interface EvalCase {
 export interface JudgeItem {
   caseId: string
   flow: FlowName
-  level: string
+  /** `settingKey` of the invocation's setting. */
+  setting: string
   run: number
+  /** The model that answered the invocation's last answered call — the fallback's when it served one; `none` when no call was answered. */
   model: string
   output: unknown
 }
@@ -68,16 +83,30 @@ export interface RunOutput {
   /** The `read: true` invocations' answers; `output` is `readable`'s. */
   read: JudgeItem[]
   skipped: { caseId: string; reason: string }[]
-  failed: { caseId: string; level: string; run: number; error: string }[]
+  failed: { caseId: string; setting: string; run: number; error: string }[]
 }
 
-/** What an invocation kept for reading: its schema-valid answers in the order given, and the value or the refusal. */
-function readable(calls: CallRecord[], settled: { value: unknown } | { error: unknown }) {
+/**
+ * What an invocation kept for reading: the source it read when it names one, its schema-valid
+ * answers in the order given, each with what the flow's guard finds in it when the invocation gives
+ * one, and the value or the refusal.
+ */
+function readable(
+  calls: CallRecord[],
+  settled: { value: unknown } | { error: unknown },
+  { problems, source }: Pick<InvokeOptions<unknown>, 'problems' | 'source'>,
+) {
   return {
-    answers: calls.filter((c) => c.outcome === 'ok').map((c) => ({ role: c.role, answer: c.raw })),
+    ...(source === undefined ? {} : { source }),
+    answers: calls
+      .filter((c) => c.outcome === 'ok')
+      .map((c) => ({ role: c.role, answer: c.raw, ...(problems ? { problems: problems(c.raw) } : {}) })),
     ...('value' in settled ? { value: settled.value } : { refused: true }),
   }
 }
+
+/** The model that answered the last answered call. */
+const servedModel = (calls: CallRecord[]): string => calls.findLast((c) => c.model !== null)?.model ?? 'none'
 
 /** A label for a person, never model output: an `Error`'s name and message only, on one line, cut to 200 characters. */
 export function caseErrorLabel(error: unknown): string {
@@ -91,16 +120,18 @@ export function caseErrorLabel(error: unknown): string {
 export async function runCases(
   cases: EvalCase[],
   opts: {
-    inner: GenerateCall
-    levels: (ThinkingLevel | 'own')[]
+    inner: StructuredCall
+    settings: (ClaudeSetting | 'own')[]
     runs: number
-    model: string
     now?: () => number
     exists?: (url: URL) => boolean
-    /** With explicit levels, the only flows that take each one; every other flow sends its own, as at `'own'`. */
+    /** With explicit settings, the only flows that take each one; every other flow sends its own, as at `'own'`. */
     swept?: FlowName[]
-    /** `pass` is the level the loop is at, which an invocation of a flow outside `swept` does not send. */
-    onInvocation?: (invocation: Invocation, pass: ThinkingLevel | 'own') => void
+    /**
+     * `pass` is `'own'` or the `settingKey` of the setting the loop is at, which an invocation of a
+     * flow outside `swept` does not send. A key, not the setting: callers key their counts by it.
+     */
+    onInvocation?: (invocation: Invocation, pass: string) => void
   },
 ): Promise<RunOutput> {
   const now = opts.now ?? Date.now
@@ -112,12 +143,13 @@ export async function runCases(
       out.skipped.push({ caseId: c.id, reason: `missing ${fileURLToPath(missing)}` })
       continue
     }
-    for (const level of opts.levels) {
+    for (const setting of opts.settings) {
+      const pass = setting === 'own' ? 'own' : settingKey(setting)
       for (let run = 1; run <= opts.runs; run++) {
         try {
           await c.run({
-            async invoke<T>(io: InvokeOptions<T>, call: (generate: GenerateCall) => Promise<T>): Promise<T | undefined> {
-              const recorder = recordingGenerate(opts.inner, level !== 'own' && (opts.swept?.includes(io.flow) ?? true) ? { level } : {})
+            async invoke<T>(io: InvokeOptions<T>, call: (generate: StructuredCall) => Promise<T>): Promise<T | undefined> {
+              const recorder = recordingGenerate(opts.inner, setting !== 'own' && (opts.swept?.includes(io.flow) ?? true) ? { setting } : {})
               const started = now()
               let settled: { value: T } | { error: unknown }
               try {
@@ -136,29 +168,33 @@ export async function runCases(
               } catch (thrown) {
                 const unobserved = invocationOf({ caseId: c.id, flow: io.flow, run, calls, ...error, seconds, dropped: {} })
                 out.invocations.push(unobserved)
-                opts.onInvocation?.(unobserved, level)
+                opts.onInvocation?.(unobserved, pass)
                 throw thrown
               }
               const counts = seen || dropped ? { ...seen?.counts, ...dropped } : undefined
               if ('error' in settled) {
                 const refused = invocationOf({ caseId: c.id, flow: io.flow, run, calls, ...error, seconds, dropped: counts, labels: seen?.labels })
                 out.invocations.push(refused)
-                opts.onInvocation?.(refused, level)
-                if (io.read) out.read.push({ caseId: c.id, flow: io.flow, level: refused.level, run, model: opts.model, output: readable(calls, settled) })
+                opts.onInvocation?.(refused, pass)
+                if (io.read) {
+                  out.read.push({ caseId: c.id, flow: io.flow, setting: refused.setting, run, model: servedModel(calls), output: readable(calls, settled, io) })
+                }
                 return undefined
               }
               const invocation = invocationOf({ caseId: c.id, flow: io.flow, run, calls, seconds, dropped: counts, labels: seen?.labels })
               out.invocations.push(invocation)
-              opts.onInvocation?.(invocation, level)
+              opts.onInvocation?.(invocation, pass)
               if (io.judge) {
-                out.judged.push({ caseId: c.id, flow: io.flow, level: invocation.level, run, model: opts.model, output: settled.value })
+                out.judged.push({ caseId: c.id, flow: io.flow, setting: invocation.setting, run, model: servedModel(calls), output: settled.value })
               }
-              if (io.read) out.read.push({ caseId: c.id, flow: io.flow, level: invocation.level, run, model: opts.model, output: readable(calls, settled) })
+              if (io.read) {
+                out.read.push({ caseId: c.id, flow: io.flow, setting: invocation.setting, run, model: servedModel(calls), output: readable(calls, settled, io) })
+              }
               return settled.value
             },
           })
         } catch (error) {
-          out.failed.push({ caseId: c.id, level, run, error: caseErrorLabel(error) })
+          out.failed.push({ caseId: c.id, setting: pass, run, error: caseErrorLabel(error) })
         }
       }
     }

@@ -20,7 +20,7 @@ vi.mock('@/lib/db', () => ({ getApplication, getProfile, updateApplication }))
 vi.mock('@/ai/flows/letterheadFill', () => ({ runLetterheadFill }))
 
 import { POST } from '@/app/api/applications/[id]/cover-letter/letterhead/route'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 
 const letterQuestion = (over: Partial<Question['letter']> = {}): Question => {
   const q = newCoverLetter('Tom Candidate', 'tom@x.test')

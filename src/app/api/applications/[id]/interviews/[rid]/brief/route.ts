@@ -1,5 +1,5 @@
 import { runPrepBrief } from '@/ai/flows/prepBrief'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { requireUser } from '@/lib/auth'
 import {
   getApplication,
@@ -15,8 +15,8 @@ import type { PrepBrief } from '@/lib/types'
 // and the candidate's facts; once the loop has been researched there is more to write it from
 // — the stage this round maps to, and the questions people report being asked here — and a
 // round logged before the research would otherwise keep the thinner brief forever.
-// Node runtime (the default): `@/lib/db` reaches Firestore through firebase-admin and the
-// Genkit call needs it too; requireUser runs before either.
+// Node runtime (the default): `@/lib/db` reaches Firestore through firebase-admin, which needs
+// it; requireUser runs before it and before the Claude call.
 //
 // The brief is composed exactly as the logging route composes it — the same flow, the same
 // verbatim guard on the rehearsal lines, the same `basis` — and the two are meant to be read

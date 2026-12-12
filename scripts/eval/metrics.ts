@@ -1,12 +1,18 @@
 /**
  * What one flow invocation came to — its recorded calls plus what the flow returned or threw —
- * and the per-flow, per-level numbers the eval's gate compares. Pure: no I/O.
+ * and the per-flow, per-setting numbers the eval's gate compares. Pure: no I/O.
  */
-import type { CallRecord } from './recorder'
+import { servedByFallback, type CallRecord } from './recorder'
+
+/**
+ * The `model` a Claude run's results and baseline carry: one name for every setting, since each row
+ * names its own model. The baseline is evals/baseline/claude.json.
+ */
+export const RESULTS_MODEL = 'claude'
 
 /**
  * `coverLetter` is `runAnswerDraft` on a cover-letter question, measured apart because it has its
- * own level. `processGather` is absent: its input is the live web, which no baseline can hold still.
+ * own setting. `processGather` is absent: its input is the live web, which no baseline can hold still.
  */
 export type FlowName =
   | 'profileIngest'
@@ -44,12 +50,14 @@ export const GUARDED: ReadonlySet<FlowName> = new Set<FlowName>([
   'takeHomeSynthesize',
 ])
 
-/** Spec §7.1's judged flows. */
+/** The judged flows: the heavy writing flows of §7.3 of the 2026-12-07 Claude migration spec. */
 export const HEAVY: ReadonlySet<FlowName> = new Set<FlowName>([
   'answerDraft',
   'coverLetter',
   'processSynthesize',
   'takeHomeSynthesize',
+  'bulletRewrite',
+  'resumeFindings',
 ])
 
 export type RefusalKind = 'guard' | 'schema' | 'transport' | 'refused' | 'error'
@@ -69,7 +77,8 @@ export function refusalKind(error: unknown): RefusalKind {
 export interface Invocation {
   caseId: string
   flow: FlowName
-  level: string
+  /** `settingKey` of the first call's setting, e.g. `claude-opus-5-5/high`; `none` when it made no call. */
+  setting: string
   run: number
   calls: CallRecord[]
   refused: RefusalKind | null
@@ -100,7 +109,7 @@ export function invocationOf(args: {
   return {
     caseId: args.caseId,
     flow: args.flow,
-    level: args.calls[0]?.level ?? 'none',
+    setting: args.calls[0]?.setting ?? 'none',
     run: args.run,
     calls: args.calls,
     refused: args.error === undefined ? null : refusalKind(args.error),
@@ -118,7 +127,7 @@ export function percentile(values: number[], p: number): number {
   return sorted[Math.ceil((p / 100) * sorted.length) - 1]
 }
 
-/** Keyed by flow, then level. Numbers, ids and labels only. */
+/** Keyed by flow, then setting. Numbers, ids and labels only. */
 export interface Results {
   schema: 1
   model: string
@@ -139,12 +148,18 @@ export interface FlowLevelMetrics {
   refusals: Record<RefusalKind, number>
   schemaRetryRate: number
   transientRetries: number
+  /**
+   * Calls a model other than the one asked for answered: the refusal fallback. Their cost is
+   * approximate — priced at the asked-for model's prices, without the attempt the fallback replaced.
+   */
+  fallbackServed: number
   dropped: Record<string, number>
   /** Per counter, every field any invocation labelled; absent when none did. */
   labels?: Record<string, string[]>
   secondsP50: number
   secondsP95: number
-  tokens: { input: number; output: number; thought: number }
+  /** Means per invocation. Claude counts its thinking inside `output`. */
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
 }
 
 /**
@@ -162,7 +177,7 @@ export function aggregate(invocations: Invocation[], guarded: boolean): FlowLeve
   const found: Record<string, Set<string>> = {}
   for (const i of invocations) for (const [key, paths] of Object.entries(i.labels ?? {})) for (const p of paths) (found[key] ??= new Set()).add(p)
   const labels = Object.fromEntries(Object.entries(found).map(([key, paths]) => [key, [...paths].sort()]))
-  const sum = (key: 'input' | 'output' | 'thought') => calls.reduce((t, c) => t + c[key], 0)
+  const mean = (key: 'input' | 'output' | 'cacheRead' | 'cacheWrite') => calls.reduce((t, c) => t + c[key], 0) / n
   const seconds = invocations.map((i) => i.seconds)
   return {
     invocations: n,
@@ -172,10 +187,11 @@ export function aggregate(invocations: Invocation[], guarded: boolean): FlowLeve
     refusals,
     schemaRetryRate: calls.filter((c) => c.role === 'schema-retry').length / n,
     transientRetries: calls.filter((c) => c.role === 'transient-retry').length,
+    fallbackServed: calls.filter(servedByFallback).length,
     dropped,
     ...(Object.keys(labels).length > 0 ? { labels } : {}),
     secondsP50: percentile(seconds, 50),
     secondsP95: percentile(seconds, 95),
-    tokens: { input: sum('input') / n, output: sum('output') / n, thought: sum('thought') / n },
+    tokens: { input: mean('input'), output: mean('output'), cacheRead: mean('cacheRead'), cacheWrite: mean('cacheWrite') },
   }
 }

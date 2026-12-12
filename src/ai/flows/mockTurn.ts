@@ -1,4 +1,4 @@
-import { generateStructured, type GenerateCall, type ThinkingLevel } from '@/ai/genkit'
+import { type ClaudeSetting, generateStructured, type StructuredCall } from '@/ai/model'
 import { summarizeFacts } from '@/ai/prompts/jobInterpret'
 import { buildMockTurnPrompt } from '@/ai/prompts/mockTurn'
 import { summarizeJob, summarizeReported } from '@/ai/prompts/prepBrief'
@@ -8,14 +8,17 @@ import type { ReportedQuestion } from '@/lib/practice'
 import type { Fact, MockTurn, ParsedJob, PracticeMode } from '@/lib/types'
 
 /**
- * One turn is a small decision — read the last answer, follow up or move on, say one thing —
- * made up to eleven times in a session, with one judgment that is not local: whether a question
- * people report from this company actually fits this stage, or would be an adapted near-miss the
- * guard then drops. It is set to LOW because the 2026-09-14 evaluation found no measurable gain
- * from thinking here, and in a live conversation thinking only added wait
- * (docs/notes/deps.md, "Thinking levels per flow — evaluated 2026-09-14").
+ * One turn is a small decision — read the last answer, follow up or move on, say one thing — made
+ * up to eleven times in a session, with one judgment that is not local: whether a question people
+ * report from this company actually fits this stage, or would be an adapted near-miss the guard
+ * then drops. It was set to LOW on Gemini because the 2026-09-14 evaluation found no measurable
+ * gain from thinking here, and in a live conversation thinking only added wait (docs/notes/deps.md,
+ * "Thinking levels per flow — evaluated 2026-09-14").
+ *
+ * On Claude it runs at Opus `medium`, kept there by measurement (docs/notes/deps.md, "Claude
+ * settings per flow — measured 2026-12-10").
  */
-const THINKING_LEVEL: ThinkingLevel = 'LOW'
+const SETTING: ClaudeSetting = { model: 'claude-opus-5-5', effort: 'medium' }
 
 export interface MockTurnInput {
   parsed: ParsedJob
@@ -30,7 +33,7 @@ export interface MockTurnInput {
 }
 
 /** The stage, the transcript and the candidate's facts in — the next thing the interviewer says out. */
-export async function runMockTurn(input: MockTurnInput, generate?: GenerateCall): Promise<MockTurnOut> {
+export async function runMockTurn(input: MockTurnInput, generate?: StructuredCall): Promise<MockTurnOut> {
   const { system, parts } = buildMockTurnPrompt({
     jobSummary: summarizeJob(input.parsed),
     stageSummary: input.stageSummary,
@@ -44,7 +47,7 @@ export async function runMockTurn(input: MockTurnInput, generate?: GenerateCall)
     transcript: input.transcript,
   })
   const out = await generateStructured(
-    { parts, system, schema: MockTurnOutSchema, thinkingLevel: THINKING_LEVEL },
+    { parts, system, schema: MockTurnOutSchema, setting: SETTING },
     generate,
   )
   // The prompt asks for a verbatim citation and one follow-up at a time; this is where the

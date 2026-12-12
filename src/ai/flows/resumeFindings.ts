@@ -1,10 +1,10 @@
 import {
+  type ClaudeSetting,
   FlowOutputError,
   generateStructured,
-  type GenerateCall,
   type Part,
-  type ThinkingLevel,
-} from '@/ai/genkit'
+  type StructuredCall,
+} from '@/ai/model'
 import { BANNED_CLAIMS, buildResumeFindingsPrompt } from '@/ai/prompts/resumeFindings'
 import type { BulletNoulId } from '@/ai/nouls'
 import { ResumeFindingsOutSchema, type ResumeFindingsOut } from '@/ai/schemas'
@@ -12,11 +12,14 @@ import { doctrinePhrasesIn } from '@/lib/resume/doctrinePhrases'
 import { normalizeWs } from '@/lib/research/quotes'
 
 /**
- * MEDIUM, and measured: at no thinking, 8 of 8 replay letters invented claims about the candidate
- * on exactly this kind of work, and at MEDIUM none did (docs/notes/deps.md, "Thinking levels per
- * flow — evaluated 2026-09-14"). HIGH is used nowhere in this product and is not introduced here.
+ * MEDIUM on Gemini, and measured: at no thinking, 8 of 8 replay letters invented claims about the
+ * candidate on exactly this kind of work, and at MEDIUM none did (docs/notes/deps.md, "Thinking
+ * levels per flow — evaluated 2026-09-14"). Gemini's HIGH was used nowhere in this product.
+ *
+ * On Claude it runs at Opus `high`, kept there by measurement (docs/notes/deps.md, "Claude
+ * settings per flow — measured 2026-12-10").
  */
-const THINKING_LEVEL: ThinkingLevel = 'MEDIUM'
+const SETTING: ClaudeSetting = { model: 'claude-opus-5-5', effort: 'high' }
 
 export interface ResumeFindingsInput {
   /** The VISIBLE text: hidden lines are out of every model input on this feature (§8). */
@@ -120,7 +123,7 @@ const correction = (previous: ResumeFindingsOut, problems: string[]): Part => ({
  */
 export async function runResumeFindings(
   input: ResumeFindingsInput,
-  generate?: GenerateCall,
+  generate?: StructuredCall,
 ): Promise<ResumeFindingsOut> {
   if (input.failures.length === 0 && input.failedBullets.length === 0) return { findings: [] }
 
@@ -131,7 +134,7 @@ export async function runResumeFindings(
         parts: prompt,
         system,
         schema: ResumeFindingsOutSchema,
-        thinkingLevel: THINKING_LEVEL,
+        setting: SETTING,
       },
       generate,
     )

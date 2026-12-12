@@ -41,8 +41,9 @@ import type { Cited, InterviewRound, Quoted, ResearchSource } from '@/lib/types'
  * 18, 17, 17 and 6 seconds, because the read step finds five or six pages worth opening and not
  * twelve. A wait that over-states itself by three times is a wait somebody walks away from. Those
  * runs synthesised at LOW thinking; at MEDIUM (docs/notes/deps.md, 2026-09-14) a whole plan took
- * 30–59 seconds, so the same lines now advance at about twice the spacing, the last one landing
- * just before the fastest of those runs ends.
+ * 30–59 seconds, and the lines were spaced for that. On Claude the synthesis alone takes 50–63
+ * seconds (docs/notes/deps.md, "Waits on Claude"), so the last line now lands after the synthesis
+ * has begun and well before the fastest run ends. At p50, no line shows before its step begins.
  */
 const PLAN_STAGES = [
   { at: 0, text: 'Starting the searches…' },
@@ -50,7 +51,9 @@ const PLAN_STAGES = [
   { at: 16_000, text: 'Reading the best write-ups…' },
   { at: 28_000, text: 'Laying out the plan…' },
 ]
-const PLAN_NOTE = 'Usually takes 30–60 seconds.'
+// On Claude the synthesis alone took 50–63 seconds on the eval's take-home case; with the searches
+// and the reads, a plan's p95 comes to about 100 seconds (docs/notes/deps.md, "Waits on Claude").
+const PLAN_NOTE = 'Usually takes 1–2 minutes.'
 
 /**
  * The two reasons the button cannot be pressed. They are different facts and say different
@@ -186,7 +189,7 @@ export function TakeHomeSection({ appId, round, company, brief, lock, setLock, o
             Plan the take-home
           </button>
           {blocked !== '' && <span className="text-sm text-ink-3">{blocked}</span>}
-          <span className="text-sm text-ink-3">Takes about a minute.</span>
+          <span className="text-sm text-ink-3">Takes 1–2 minutes.</span>
         </div>
       )}
 

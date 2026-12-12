@@ -27,7 +27,10 @@ const STAGES = [
   { at: 20000, text: 'Reading what people who went through it wrote…' },
   { at: 45000, text: 'Drawing the loop…' },
 ]
-const NOTE = 'Usually takes 30–90 seconds.'
+// On Claude the reads and the synthesis alone come to a p95 of about 68 seconds on the eval's
+// process case; with the searches' share of the old note kept, a run's p95 is about two minutes
+// (docs/notes/deps.md, "Waits on Claude").
+const NOTE = 'Usually takes 1–2 minutes.'
 
 /**
  * The tail of the dated line. A map the search came back empty from says so in words rather than
@@ -80,7 +83,7 @@ export function ProcessSection({ app, rounds, onResearched }: Props) {
             Research the process
           </button>
           <p className="text-sm text-ink-3">
-            Takes about a minute. It reads the posting, searches the web, and reads the best few
+            Takes 1–2 minutes. It reads the posting, searches the web, and reads the best few
             write-ups.
           </p>
         </div>

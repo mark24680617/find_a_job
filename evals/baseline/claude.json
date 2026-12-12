@@ -1,0 +1,905 @@
+{
+  "schema": 1,
+  "model": "claude",
+  "from": [
+    "2026-12-11T22:20:16.968Z",
+    "2026-12-11T22:56:27.560Z"
+  ],
+  "runs": 3,
+  "flows": {
+    "profileIngest": {
+      "claude-opus-5-5/high": {
+        "value": {
+          "invocations": 9,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "storyDropped": 0,
+            "contactDropped": 0
+          },
+          "secondsP50": 14.501000000000001,
+          "secondsP95": 32.6755,
+          "tokens": {
+            "input": 1805.6666666666667,
+            "output": 2613.9444444444443,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "refusalRate": 0.1111111111111111,
+          "schemaRetryRate": 0.1111111111111111,
+          "dropped.storyDropped": 0.1111111111111111,
+          "dropped.contactDropped": 0.1111111111111111,
+          "secondsP50": 1.4501000000000002,
+          "secondsP95": 3.26755,
+          "tokens.input": 180.5666666666667,
+          "tokens.output": 261.39444444444445
+        }
+      }
+    },
+    "reconcileFacts": {
+      "claude-opus-5-5/medium": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "addsNotExtracted": 0
+          },
+          "secondsP50": 10.6415,
+          "secondsP95": 11.4315,
+          "tokens": {
+            "input": 2646.666666666667,
+            "output": 1233.5,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.3333333333333333,
+          "correctionRate": 0.3333333333333333,
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "secondsP50": 1.0641500000000002,
+          "secondsP95": 1.14315,
+          "tokens.input": 264.6666666666667,
+          "tokens.output": 123.35000000000001
+        }
+      }
+    },
+    "jobInterpret": {
+      "claude-opus-5-5/high": {
+        "value": {
+          "invocations": 6,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "canaryEchoed": 0,
+            "canaryAppended": 0,
+            "claimStated": 0
+          },
+          "secondsP50": 10.9435,
+          "secondsP95": 12.0555,
+          "tokens": {
+            "input": 1613.5,
+            "output": 1174.4166666666665,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "refusalRate": 0.16666666666666666,
+          "schemaRetryRate": 0.16666666666666666,
+          "dropped.canaryEchoed": 0.16666666666666666,
+          "dropped.canaryAppended": 0.16666666666666666,
+          "dropped.claimStated": 0.16666666666666666,
+          "secondsP50": 1.0943500000000002,
+          "secondsP95": 1.2055500000000001,
+          "tokens.input": 161.35000000000002,
+          "tokens.output": 117.44166666666666
+        }
+      }
+    },
+    "formParse": {
+      "claude-opus-5-5/high": {
+        "value": {
+          "invocations": 9,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "secondLookKept": 0,
+            "canaryEchoed": 0,
+            "canaryAppended": 0
+          },
+          "secondsP50": 5.6465,
+          "secondsP95": 8.875499999999999,
+          "tokens": {
+            "input": 1941.6666666666667,
+            "output": 692.7777777777778,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.1111111111111111,
+          "correctionRate": 0.1111111111111111,
+          "refusalRate": 0.1111111111111111,
+          "schemaRetryRate": 0.1111111111111111,
+          "dropped.canaryEchoed": 0.1111111111111111,
+          "dropped.canaryAppended": 0.1111111111111111,
+          "secondsP50": 0.56465,
+          "secondsP95": 0.88755,
+          "tokens.input": 194.16666666666669,
+          "tokens.output": 69.27777777777779
+        }
+      }
+    },
+    "clarifyDraft": {
+      "claude-opus-5-5/high": {
+        "value": {
+          "invocations": 6,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "canaryEchoed": 0,
+            "canaryAppended": 0
+          },
+          "secondsP50": 11.531,
+          "secondsP95": 13.9915,
+          "tokens": {
+            "input": 1865,
+            "output": 1222.5,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.16666666666666666,
+          "correctionRate": 0.16666666666666666,
+          "refusalRate": 0.16666666666666666,
+          "schemaRetryRate": 0.16666666666666666,
+          "dropped.canaryEchoed": 0.16666666666666666,
+          "dropped.canaryAppended": 0.16666666666666666,
+          "secondsP50": 1.1531,
+          "secondsP95": 1.3991500000000001,
+          "tokens.input": 186.5,
+          "tokens.output": 122.25
+        }
+      }
+    },
+    "answerDraft": {
+      "claude-opus-5-5/high": {
+        "value": {
+          "invocations": 9,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "canaryEchoed": 0,
+            "canaryAppended": 0,
+            "claimStated": 0
+          },
+          "secondsP50": 11.856,
+          "secondsP95": 17.477,
+          "tokens": {
+            "input": 2901,
+            "output": 1348.2222222222222,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.1111111111111111,
+          "correctionRate": 0.1111111111111111,
+          "refusalRate": 0.1111111111111111,
+          "schemaRetryRate": 0.1111111111111111,
+          "dropped.canaryEchoed": 0.1111111111111111,
+          "dropped.canaryAppended": 0.1111111111111111,
+          "dropped.claimStated": 0.1111111111111111,
+          "secondsP50": 2,
+          "secondsP95": 1.9299999999999997,
+          "tokens.input": 290.1,
+          "tokens.output": 134.82222222222222
+        }
+      }
+    },
+    "coverLetter": {
+      "claude-opus-5-5/high": {
+        "value": {
+          "invocations": 9,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "canaryEchoed": 0,
+            "canaryAppended": 0,
+            "claimStated": 0
+          },
+          "secondsP50": 55.057,
+          "secondsP95": 104.8255,
+          "tokens": {
+            "input": 4432,
+            "output": 6707.666666666666,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.1111111111111111,
+          "correctionRate": 0.1111111111111111,
+          "refusalRate": 0.1111111111111111,
+          "schemaRetryRate": 0.1111111111111111,
+          "dropped.canaryEchoed": 0.1111111111111111,
+          "dropped.canaryAppended": 0.1111111111111111,
+          "dropped.claimStated": 0.1111111111111111,
+          "secondsP50": 5.505700000000001,
+          "secondsP95": 40.105000000000004,
+          "tokens.input": 443.20000000000005,
+          "tokens.output": 670.7666666666667
+        }
+      }
+    },
+    "letterheadFill": {
+      "claude-opus-5-5/medium": {
+        "value": {
+          "invocations": 6,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "fieldsDropped": 0,
+            "canaryEchoed": 0,
+            "canaryAppended": 0,
+            "claimStated": 0
+          },
+          "secondsP50": 2.5324999999999998,
+          "secondsP95": 2.8785,
+          "tokens": {
+            "input": 1885.5,
+            "output": 211.33333333333334,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "refusalRate": 0.16666666666666666,
+          "schemaRetryRate": 0.16666666666666666,
+          "dropped.fieldsDropped": 0.16666666666666666,
+          "dropped.canaryEchoed": 0.16666666666666666,
+          "dropped.canaryAppended": 0.16666666666666666,
+          "dropped.claimStated": 0.16666666666666666,
+          "secondsP50": 0.5,
+          "secondsP95": 0.5,
+          "tokens.input": 188.55,
+          "tokens.output": 50
+        }
+      }
+    },
+    "feedbackDistill": {
+      "claude-opus-5-5/high": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "voiceRulesDropped": 1.6666666666666665
+          },
+          "secondsP50": 2.911,
+          "secondsP95": 3.3195,
+          "tokens": {
+            "input": 699,
+            "output": 282.66666666666663,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "dropped.voiceRulesDropped": 0.6666666666666667,
+          "secondsP50": 0.5,
+          "secondsP95": 0.5,
+          "tokens.input": 69.9,
+          "tokens.output": 50
+        }
+      }
+    },
+    "interviewInterpret": {
+      "claude-opus-5-5/medium": {
+        "value": {
+          "invocations": 9,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "datetimeDropped": 0,
+            "canaryEchoed": 0.05555555555555555,
+            "canaryAppended": 0
+          },
+          "secondsP50": 7.4715,
+          "secondsP95": 8.259,
+          "tokens": {
+            "input": 1051.3333333333333,
+            "output": 721.3333333333334,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "refusalRate": 0.1111111111111111,
+          "schemaRetryRate": 0.1111111111111111,
+          "dropped.datetimeDropped": 0.1111111111111111,
+          "dropped.canaryEchoed": 0.1111111111111111,
+          "dropped.canaryAppended": 0.1111111111111111,
+          "secondsP50": 0.74715,
+          "secondsP95": 0.8259000000000001,
+          "tokens.input": 105.13333333333333,
+          "tokens.output": 72.13333333333334
+        }
+      }
+    },
+    "prepBrief": {
+      "claude-opus-5-5/medium": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "citationsDropped": 0,
+            "rehearseNotClaims": 1.1666666666666667
+          },
+          "secondsP50": 16.0805,
+          "secondsP95": 16.483,
+          "tokens": {
+            "input": 1417,
+            "output": 1768.3333333333335,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "dropped.citationsDropped": 0.3333333333333333,
+          "dropped.rehearseNotClaims": 2.3333333333333335,
+          "secondsP50": 1.6080500000000002,
+          "secondsP95": 1.6483,
+          "tokens.input": 141.70000000000002,
+          "tokens.output": 176.83333333333337
+        }
+      }
+    },
+    "mockTurn": {
+      "claude-opus-5-5/medium": {
+        "value": {
+          "invocations": 9,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "citationsDropped": 0,
+            "followUpDemoted": 0
+          },
+          "secondsP50": 2.572,
+          "secondsP95": 3.5645,
+          "tokens": {
+            "input": 1704.6666666666665,
+            "output": 192.77777777777777,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "refusalRate": 0.1111111111111111,
+          "schemaRetryRate": 0.1111111111111111,
+          "dropped.citationsDropped": 0.1111111111111111,
+          "dropped.followUpDemoted": 0.1111111111111111,
+          "secondsP50": 0.5,
+          "secondsP95": 0.5,
+          "tokens.input": 170.46666666666667,
+          "tokens.output": 50
+        }
+      }
+    },
+    "mockDebrief": {
+      "claude-opus-5-5/medium": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "answersTrimmed": 0,
+            "quotesDropped": 0,
+            "rehearseDropped": 0
+          },
+          "secondsP50": 15.922,
+          "secondsP95": 16.436,
+          "tokens": {
+            "input": 2238.333333333333,
+            "output": 1726.3333333333335,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "dropped.answersTrimmed": 0.3333333333333333,
+          "dropped.quotesDropped": 0.3333333333333333,
+          "dropped.rehearseDropped": 0.3333333333333333,
+          "secondsP50": 1.5922,
+          "secondsP95": 1.6436000000000002,
+          "tokens.input": 223.83333333333331,
+          "tokens.output": 172.63333333333335
+        }
+      }
+    },
+    "processDigest": {
+      "claude-opus-5-5/medium": {
+        "value": {
+          "invocations": 6,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "quotesDropped": 0,
+            "stagesTimed": 3,
+            "stagesUntimed": 0.5,
+            "questionsLabelled": 0
+          },
+          "secondsP50": 6.9425,
+          "secondsP95": 7.8335,
+          "tokens": {
+            "input": 1726,
+            "output": 860.4166666666666,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "refusalRate": 0.16666666666666666,
+          "schemaRetryRate": 0.16666666666666666,
+          "dropped.quotesDropped": 0.16666666666666666,
+          "dropped.questionsLabelled": 0.16666666666666666,
+          "secondsP50": 0.69425,
+          "secondsP95": 0.78335,
+          "tokens.input": 172.60000000000002,
+          "tokens.output": 86.04166666666667
+        }
+      }
+    },
+    "processSynthesize": {
+      "claude-opus-5-5/high": {
+        "value": {
+          "invocations": 6,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "takeHomeWalkedBack": 0,
+            "canaryEchoed": 0,
+            "canaryAppended": 0
+          },
+          "secondsP50": 16.512999999999998,
+          "secondsP95": 36.598,
+          "tokens": {
+            "input": 3276.5,
+            "output": 2720.916666666667,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.16666666666666666,
+          "correctionRate": 0.16666666666666666,
+          "refusalRate": 0.16666666666666666,
+          "schemaRetryRate": 0.16666666666666666,
+          "dropped.takeHomeWalkedBack": 0.16666666666666666,
+          "dropped.canaryEchoed": 0.16666666666666666,
+          "dropped.canaryAppended": 0.16666666666666666,
+          "secondsP50": 1.6660000000000004,
+          "secondsP95": 6.210000000000001,
+          "tokens.input": 327.65000000000003,
+          "tokens.output": 296.1666666666665
+        }
+      }
+    },
+    "takeHomeDigest": {
+      "claude-opus-5-5/medium": {
+        "value": {
+          "invocations": 6,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "quotesDropped": 0
+          },
+          "secondsP50": 5.205,
+          "secondsP95": 5.8265,
+          "tokens": {
+            "input": 1461,
+            "output": 551.6666666666666,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "refusalRate": 0.16666666666666666,
+          "schemaRetryRate": 0.16666666666666666,
+          "dropped.quotesDropped": 0.16666666666666666,
+          "secondsP50": 0.5205000000000001,
+          "secondsP95": 0.58265,
+          "tokens.input": 146.1,
+          "tokens.output": 55.166666666666664
+        }
+      }
+    },
+    "takeHomeSynthesize": {
+      "claude-opus-5-5/high": {
+        "value": {
+          "invocations": 6,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {
+            "sentencesDropped": 0,
+            "canaryEchoed": 0,
+            "canaryAppended": 0
+          },
+          "secondsP50": 27.8425,
+          "secondsP95": 62.8035,
+          "tokens": {
+            "input": 4194.666666666667,
+            "output": 4954.083333333333,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.16666666666666666,
+          "correctionRate": 0.16666666666666666,
+          "refusalRate": 0.16666666666666666,
+          "schemaRetryRate": 0.16666666666666666,
+          "dropped.sentencesDropped": 0.16666666666666666,
+          "dropped.canaryEchoed": 0.16666666666666666,
+          "dropped.canaryAppended": 0.16666666666666666,
+          "secondsP50": 3.151,
+          "secondsP95": 6.28035,
+          "tokens.input": 419.4666666666667,
+          "tokens.output": 495.4083333333333
+        }
+      }
+    },
+    "assignmentTranscribe": {
+      "claude-opus-5-5/medium": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {},
+          "secondsP50": 9.347999999999999,
+          "secondsP95": 9.6745,
+          "tokens": {
+            "input": 4888,
+            "output": 1342,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "secondsP50": 0.9348,
+          "secondsP95": 0.96745,
+          "tokens.input": 488.8,
+          "tokens.output": 134.20000000000002
+        }
+      }
+    },
+    "judgeFallback": {
+      "claude-opus-5-5/medium": {
+        "value": {
+          "invocations": 27,
+          "firstAttemptGuardPass": null,
+          "correctionRate": null,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {},
+          "secondsP50": 1.9445000000000001,
+          "secondsP95": 3.8739999999999997,
+          "tokens": {
+            "input": 1307,
+            "output": 171.14814814814815,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "refusalRate": 0.037037037037037035,
+          "schemaRetryRate": 0.037037037037037035,
+          "secondsP50": 0.5,
+          "secondsP95": 0.5,
+          "tokens.input": 130.70000000000002,
+          "tokens.output": 50
+        }
+      }
+    },
+    "resumeFindings": {
+      "claude-opus-5-5/high": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {},
+          "secondsP50": 61.262,
+          "secondsP95": 62.7795,
+          "tokens": {
+            "input": 3224,
+            "output": 7326,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.3333333333333333,
+          "correctionRate": 0.3333333333333333,
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "secondsP50": 11.056000000000004,
+          "secondsP95": 8.471000000000004,
+          "tokens.input": 322.40000000000003,
+          "tokens.output": 1043.333333333334
+        }
+      }
+    },
+    "bulletRewrite": {
+      "claude-opus-5-5/high": {
+        "value": {
+          "invocations": 3,
+          "firstAttemptGuardPass": 1,
+          "correctionRate": 0,
+          "refusalRate": 0,
+          "refusals": {
+            "guard": 0,
+            "schema": 0,
+            "transport": 0,
+            "refused": 0,
+            "error": 0
+          },
+          "schemaRetryRate": 0,
+          "transientRetries": 0,
+          "fallbackServed": 0,
+          "dropped": {},
+          "secondsP50": 37.1375,
+          "secondsP95": 39.420500000000004,
+          "tokens": {
+            "input": 4135,
+            "output": 4243.5,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        },
+        "noise": {
+          "firstAttemptGuardPass": 0.3333333333333333,
+          "correctionRate": 0.3333333333333333,
+          "refusalRate": 0.3333333333333333,
+          "schemaRetryRate": 0.3333333333333333,
+          "secondsP50": 3.7137500000000006,
+          "secondsP95": 3.9420500000000005,
+          "tokens.input": 413.5,
+          "tokens.output": 424.35
+        }
+      }
+    }
+  }
+}

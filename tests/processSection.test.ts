@@ -39,7 +39,7 @@ describe('ProcessSection', () => {
     const markup = renderToStaticMarkup(createElement(ProcessSection, { app: app(), rounds: [], onResearched: () => {} }))
     expect(markup).toContain('What to expect')
     expect(markup).toContain('>Research the process<')
-    expect(markup).toContain('Takes about a minute.')
+    expect(markup).toContain('Takes 1–2 minutes.')
   })
   it('shows the researched map with its date, the loop, the take-home, the guides, the questions and the caveats', () => {
     const markup = renderToStaticMarkup(createElement(ProcessSection, { app: app({ process: map }), rounds: [round], onResearched: () => {} }))

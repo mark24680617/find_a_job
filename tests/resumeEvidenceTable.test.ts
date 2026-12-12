@@ -101,6 +101,7 @@ describe('EvidenceTable — the count', () => {
     // and a Jev answer are not the same evidence.
     expect(countLine(18, 4)).toBe('18 checks, 4 need attention.')
     expect(html()).toContain('Judged by TypeSafe’s Jev.')
+    expect(html({ judge: 'claude' })).toContain('Judged by Anthropic’s Claude.')
     expect(html({ judge: 'gemini' })).toContain('Judged by Google’s Gemini.')
   })
   it('counts one as one', () => {

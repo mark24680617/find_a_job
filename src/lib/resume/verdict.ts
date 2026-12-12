@@ -20,16 +20,17 @@ export const NOULS_PER_BULLET = 4
  * re-tuning them against a new `jev-1.13.x` is a deps.md entry, which is why the version is
  * pinned.
  *
- * The Gemini arm has no band. It returns no number, so there is nothing to be uncertain about in
- * a way this code could read: `yes` is a pass and `no` is a fail, the denominator is the same
- * four, and the judge is named beside the count so the reader knows which rule produced it.
+ * The model fallback has no band. It returns no number, so there is nothing to be uncertain about
+ * in a way this code could read: `yes` is a pass and `no` is a fail, the denominator is the same
+ * four, and the judge is named beside the count so the reader knows which rule produced it. A
+ * stored `gemini` judgement is the same fallback from before the move to Claude, read the same way.
  */
 export function toVerdict(
   noul: number | null,
   judge: Judge,
   answer: 'yes' | 'no' | null,
 ): 'pass' | 'fail' | 'unjudged' {
-  if (judge === 'gemini') {
+  if (judge === 'claude' || judge === 'gemini') {
     if (answer === 'yes') return 'pass'
     if (answer === 'no') return 'fail'
     return 'unjudged'

@@ -104,6 +104,7 @@ describe('Landing — plates, demo, questions', () => {
   it('says where the code is, once, at the bottom', () => {
     const markup = page()
     expect(markup).toContain('href="https://github.com/mark24680617/find_a_job"')
-    expect(markup).toContain('Built with Gemini 4 Hydrogen')
+    expect(markup).toContain('Built with Claude Opus · Gemini (search) · Cloud Run · Firebase')
+    expect(markup).not.toContain('Hydrogen')
   })
 })

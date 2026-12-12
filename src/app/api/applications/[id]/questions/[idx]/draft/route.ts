@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { runAnswerDraft } from '@/ai/flows/answerDraft'
 import { runProfileIngest } from '@/ai/flows/profileIngest'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import type { AnswerDraftOut } from '@/ai/schemas'
 import { requireUser } from '@/lib/auth'
 import { utcToday } from '@/lib/dates'
@@ -12,7 +12,7 @@ import type { Application, AskHuman, ClarifyAnswer, Profile, Question } from '@/
 
 // Draft one question's answer from the profile, the posting and whatever the human has told
 // the agent so far. Node runtime (the default): `@/lib/db` reaches Firestore through
-// firebase-admin and the Genkit call needs it too; requireUser runs before either.
+// firebase-admin, which needs it; requireUser runs before it and before the Claude call.
 //
 // Re-drafting is the normal case, not the exception: the first draft usually comes back with
 // an open askHuman, the human answers it, and the same endpoint runs again with the answer in

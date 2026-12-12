@@ -1,8 +1,9 @@
 /**
  * The answerDraft prompt: one question, one candidate and one posting in, the instructions
  * that turn them into a cited draft out. The system text below is the design spec's, word
- * for word, as its sections "Amended 2026-12-07 (blind judging on gemini-4-hydrogen)" and
- * "Amended 2026-12-07 (third-party text as data, §7.3 of the workflow-fixes spec)" change
+ * for word, as its sections "Amended 2026-12-07 (blind judging on gemini-4-hydrogen)",
+ * "Amended 2026-12-07 (third-party text as data, §7.3 of the workflow-fixes spec)" and
+ * "Amended 2026-12-10 (prompts for Claude, §7.5 of the Claude migration spec)" change
  * it — it is where the product's central invariant is stated to the model (every
  * factual claim carries a citation or becomes a question for the human), so it is quoted
  * rather than rewritten, and `tests/prompts.answerDraft.test.ts` holds a copy that fails
@@ -29,7 +30,11 @@ Hard rules:
   it states: a tool, language or stack belongs to a project, incident, service or employer only
   when the fact or the telling about that thing names it; a skills-list fact supports a claim
   about the candidate's skills and nothing else; a fact that names no employer is not placed at
-  one; two facts are never joined into a claim neither states.
+  one; two facts are never joined into a claim neither states. Nor are they set apart by one:
+  where the answer puts two pieces of work forward as one (the question asks about one system
+  or project) and the facts do not say whether they are the same work, write each in its own
+  sentence with no word that links or separates them ("also", "separately", "that same"), and
+  ask in askHuman whether they are; a reader takes either kind of word as a claim.
 3. LIMIT. Stated limit is exact. Count. Under is fine, over is failure.
 4. SCOPE. If parsed.scope is "per-profile": never quote this posting's wording, never
   confess gaps against this posting's requirements, never name a site/office. Those moves

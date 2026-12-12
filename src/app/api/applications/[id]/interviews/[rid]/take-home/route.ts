@@ -1,13 +1,14 @@
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { briefInUse, MIN_BRIEF_CHARS } from '@/lib/assignment'
 import { requireUser } from '@/lib/auth'
 import { getApplication, getInterview, updateInterview } from '@/lib/db'
 import { researchTakeHome } from '@/lib/research/takeHome'
 
 // The plan for one take-home, on demand, stored on the round. Node runtime (the default):
-// `@/lib/db` reaches Firestore through firebase-admin and the Genkit calls under the research
-// need it too; requireUser runs before either. The research itself is `researchTakeHome`; what
-// is here is the request around it — who is asking, which text is the brief, and the one write.
+// `@/lib/db` reaches Firestore through firebase-admin, and the research's grounded search goes
+// through Genkit, beside its Claude calls; both need it, and requireUser runs before any of
+// them. The research itself is `researchTakeHome`; what is here is the request around it — who
+// is asking, which text is the brief, and the one write.
 //
 // Nothing is written until the synthesis has passed its guard, so a failed run costs about a
 // minute and not the plan the person already had. Idempotent: a second call replaces the plan.

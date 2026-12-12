@@ -1,13 +1,16 @@
 import { runFormParse } from '@/ai/flows/formParse'
+import { FlowOutputError } from '@/ai/model'
 import { IMAGE_MIMES, type FormImage } from '@/ai/prompts/formParse'
+import type { FormParseOut } from '@/ai/schemas'
 import { requireUser } from '@/lib/auth'
 import { getApplication, updateApplication } from '@/lib/db'
+import { MAX_SHOTS } from '@/lib/formShots'
 import { isCoverLetter } from '@/lib/letter/letterhead'
 import type { Application, Question } from '@/lib/types'
 
 // Read one application form — pasted text, screenshots of the live form, or both — and put
 // its questions on the record. Node runtime (the default): `@/lib/db` reaches Firestore
-// through firebase-admin and the Genkit call needs it too; requireUser runs before either.
+// through firebase-admin, which needs it; requireUser runs before it and before the Claude call.
 //
 // Parsing REPLACES `questions` wholesale: the newest intake is the description of the form,
 // and a question list half from one screenshot and half from another is a list that matches
@@ -30,12 +33,15 @@ const isImageMime = (mime: unknown): mime is FormImage['mime'] =>
 /**
  * Screenshots as the client sent them, or the reason they are not usable. A mime outside
  * the list is refused here rather than forwarded: the model reads a form by looking at it,
- * so a type it cannot decode would be answered blind instead of read.
+ * so a type it cannot decode would be answered blind instead of read. More than MAX_SHOTS is
+ * refused too: past that many images the API holds every one to a stricter size, and refuses
+ * the request when one is over it.
  */
 function readImages(body: unknown): FormImage[] | string {
   const raw = (body as Record<string, unknown> | null)?.images
   if (raw === undefined) return []
   if (!Array.isArray(raw)) return 'images must be an array'
+  if (raw.length > MAX_SHOTS) return `send at most ${MAX_SHOTS} images`
 
   const images: FormImage[] = []
   for (const entry of raw) {
@@ -73,7 +79,17 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     return Response.json({ error: 'not found' }, { status: 404 })
   }
 
-  const out = await runFormParse({ text, images })
+  let out: FormParseOut
+  try {
+    out = await runFormParse({ text, images })
+  } catch (error) {
+    // The model call failed. Its message says how, never what the provider or the model sent, so it
+    // reaches the wire as a 422 the screen can show, not a 500 whose logged cause chain does.
+    if (error instanceof FlowOutputError) {
+      return Response.json({ error: error.message }, { status: 422 })
+    }
+    throw error
+  }
 
   // Read again after it. The model call takes seconds, and the record can move underneath
   // it — a human answering the scope question, any other PATCH — so the pre-call read is

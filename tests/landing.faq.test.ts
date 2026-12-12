@@ -28,4 +28,11 @@ describe('FAQ', () => {
     }
     expect(new Set(FAQ.map((f) => f.q)).size).toBe(8)
   })
+
+  it('names the model that writes, and Gemini only for the search', () => {
+    const model = FAQ.find((f) => f.q === 'Which model writes the drafts, and why should I trust it?')
+    expect(model?.a).toBe(
+      'Claude Opus, by Anthropic; Gemini only searches the web for how a company interviews. After every draft, code — not the model — checks that the stated length is met, that every cited phrase appears verbatim, and that every citation names a fact you actually have. A draft that fails is refused, not smoothed over.',
+    )
+  })
 })

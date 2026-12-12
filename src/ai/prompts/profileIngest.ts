@@ -13,10 +13,10 @@ import { untrustedBlock } from '@/ai/prompts/untrusted'
  * The standard-answer keys — the facts only the candidate knows. The model fills one
  * only when the input states it and writes "UNKNOWN" otherwise; it never guesses.
  *
- * These are pinned by the prompt alone: the plugin strips `additionalProperties` from
- * the schema it sends (docs/notes/deps.md), so `standardAnswers` reaches the model as a
- * bare object with no key list. The list inside SYSTEM is therefore the real contract,
- * and the prompt test asserts this array and that list still agree.
+ * The schema pins them: `ProfileIngestWireSchema` (src/ai/schemas.ts) sends `standardAnswers`
+ * as a closed object with exactly these eight keys, each required. The list inside SYSTEM
+ * still names them to the model in words, and the prompt test asserts this array and that
+ * list still agree.
  */
 export const STANDARD_KEYS = [
   'work_authorization',

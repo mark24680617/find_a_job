@@ -1,7 +1,7 @@
 import { FetchBlockedError } from '@/adapters/types'
 import { runProfileIngest } from '@/ai/flows/profileIngest'
 import { runReconcileFacts } from '@/ai/flows/reconcileFacts'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { ProfileIngestOutSchema, type ProfileIngestOut } from '@/ai/schemas'
 import { requireUser } from '@/lib/auth'
 import { getProfile } from '@/lib/db'
@@ -9,8 +9,8 @@ import { readSource, readString, resolvePastedText } from '@/lib/profileSource'
 import type { ClarifyAnswer } from '@/lib/types'
 
 // Read a document against the profile that already exists and say what it would change —
-// without changing anything. Node runtime (the default): firebase-admin and the Genkit calls
-// both need it.
+// without changing anything. Node runtime (the default): firebase-admin needs it, and the Claude
+// calls run beside it.
 //
 // **This route persists nothing.** That is its whole point. The old ingest read a document and
 // wrote the result in one motion, so uploading a resume twice said everything twice and there

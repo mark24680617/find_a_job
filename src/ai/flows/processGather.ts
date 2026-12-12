@@ -1,4 +1,4 @@
-import { generateGrounded, type GenerateCall, type GroundedResult, type ThinkingLevel } from '@/ai/genkit'
+import { generateGrounded, type GroundedCall, type GroundedResult, type ThinkingLevel } from '@/ai/genkit'
 import { buildProcessGatherPrompt, type ProcessGatherPromptInput } from '@/ai/prompts/processGather'
 
 /**
@@ -13,7 +13,7 @@ export interface ProcessGatherOut extends GroundedResult {
 }
 
 /** One planned search in — the observations, and the pages Google grounded them on, out. */
-export async function runProcessGather(input: ProcessGatherPromptInput, generate?: GenerateCall): Promise<ProcessGatherOut> {
+export async function runProcessGather(input: ProcessGatherPromptInput, generate?: GroundedCall): Promise<ProcessGatherOut> {
   const { system, parts } = buildProcessGatherPrompt(input)
   const res = await generateGrounded({ parts, system, thinkingLevel: THINKING_LEVEL }, generate)
   // One observation per line was asked for; numbering and bullets are stripped in case the

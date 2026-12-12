@@ -1,5 +1,5 @@
 import { runClarifyDraft } from '@/ai/flows/clarifyDraft'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import type { ClarifyDraftOut } from '@/ai/schemas'
 import { requireUser } from '@/lib/auth'
 import { utcToday } from '@/lib/dates'
@@ -8,8 +8,8 @@ import type { Application, Question } from '@/lib/types'
 
 // Set up one question's answer before it is written: read what the role screens for out of
 // the posting, and ask the human the positioning calls only they can make. Node runtime (the
-// default): `@/lib/db` reaches Firestore through firebase-admin and the Genkit call needs it
-// too; requireUser runs before either.
+// default): `@/lib/db` reaches Firestore through firebase-admin, which needs it; requireUser
+// runs before it and before the Claude call.
 //
 // This is the depth step. Drafting straight from facts lists them; asking these questions
 // first lets the draft POSITION the candidate. The step is skippable — a draft can run with

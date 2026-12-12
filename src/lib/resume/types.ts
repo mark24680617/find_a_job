@@ -19,8 +19,11 @@
  * unchanged (`export type { Judge } from '@/lib/resume/types'`), so `import type { Judge } from
  * '@/ai/jev'` still reads as the spec writes it, and `@/lib/types` re-exports it with the rest of
  * this module (R39).
+ *
+ * `claude` is the model fallback, and the only model judge this code writes. `gemini` is the
+ * model fallback as earlier runs stored it: it stays readable, and is never written again.
  */
-export type Judge = 'jev' | 'gemini'
+export type Judge = 'jev' | 'gemini' | 'claude'
 
 export interface StoredResume {
   addedAt: string                      // ISO; the basis every derived artifact is stamped with
@@ -73,7 +76,7 @@ export interface StoredResume {
 export interface BulletJudgement {
   bulletId: string
   questionId: string
-  noul: number | null                   // null when judge === 'gemini': it returns no number
+  noul: number | null                   // null when judge is 'claude' or 'gemini': it returns no number
   verdict: 'pass' | 'fail' | 'unjudged' // §6.1's decision rule, computed in code
   model: string
   judge: Judge

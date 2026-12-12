@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { MAX_BRIEF_CHARS } from '@/lib/assignment'
 import type { TakeHomeResearchInput } from '@/lib/research/takeHome'
 import type { Application, Assignment, InterviewRound, TakeHomeGuide } from '@/lib/types'

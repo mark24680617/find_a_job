@@ -1,4 +1,4 @@
-import { generateStructured, type GenerateCall, type ThinkingLevel } from '@/ai/genkit'
+import { type ClaudeSetting, generateStructured, type StructuredCall } from '@/ai/model'
 import { summarizeFacts } from '@/ai/prompts/jobInterpret'
 import {
   buildPrepBriefPrompt,
@@ -12,12 +12,15 @@ import type { Fact, ParsedJob, PrepBrief, RoundType } from '@/lib/types'
 
 /**
  * Five sections, each of which has to be weighed against the same three inputs: which of the
- * candidate's clusters answers which likely question, which unmet gate is going to surface in
- * THIS round rather than another one, which claims are load-bearing enough to rehearse. Even so,
- * it is set to LOW because the 2026-09-14 evaluation found no measurable gain from thinking here
- * (docs/notes/deps.md, "Thinking levels per flow — evaluated 2026-09-14").
+ * candidate's clusters answers which likely question, which unmet gate is going to surface in THIS
+ * round rather than another one, which claims are load-bearing enough to rehearse. Even so, it was
+ * set to LOW on Gemini because the 2026-09-14 evaluation found no measurable gain from thinking
+ * here (docs/notes/deps.md, "Thinking levels per flow — evaluated 2026-09-14").
+ *
+ * On Claude it runs at Opus `medium`, kept there by measurement (docs/notes/deps.md, "Claude
+ * settings per flow — measured 2026-12-10").
  */
-const THINKING_LEVEL: ThinkingLevel = 'LOW'
+const SETTING: ClaudeSetting = { model: 'claude-opus-5-5', effort: 'medium' }
 
 export interface PrepBriefInput {
   roundType: RoundType
@@ -40,7 +43,7 @@ export interface PrepBriefInput {
  */
 export async function runPrepBrief(
   input: PrepBriefInput,
-  generate?: GenerateCall,
+  generate?: StructuredCall,
 ): Promise<Omit<PrepBrief, 'basis'>> {
   const { system, parts } = buildPrepBriefPrompt({
     roundType: input.roundType,
@@ -54,7 +57,7 @@ export async function runPrepBrief(
     reportedSummary: input.reported ? summarizeReported(input.reported) : undefined,
   })
   const out = await generateStructured(
-    { parts, system, schema: PrepBriefOutSchema, thinkingLevel: THINKING_LEVEL },
+    { parts, system, schema: PrepBriefOutSchema, setting: SETTING },
     generate,
   )
   // Asked for in the prompt, enforced here, exactly as the rehearsal-line filter is: a sourceId

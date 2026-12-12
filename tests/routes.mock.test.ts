@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { MockDebriefInput } from '@/ai/flows/mockDebrief'
 import type { MockTurnInput } from '@/ai/flows/mockTurn'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { CLOSING_LINE, MAX_ANSWER_CHARS, MAX_QUESTIONS } from '@/lib/practice'
 import type {
   Application,

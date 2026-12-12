@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { Application, AskHuman, ClarifyAnswer, Fact, ParsedJob, Profile, Question } from '@/lib/types'
 import type { AnswerDraftOut, ProfileIngestOut } from '@/ai/schemas'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { LETTER_Q, newCoverLetter, STORY_ASK } from '@/lib/letter/letterhead'
 import type { AnswerDraftInput } from '@/ai/prompts/answerDraft'
 

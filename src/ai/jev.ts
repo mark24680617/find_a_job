@@ -71,7 +71,7 @@ export const JEV_TIMEOUT_MS = 20_000
  * `field` is the offending field a 422 names, null otherwise.
  *
  * A 422 is the one status the caller must NOT fall back on: it is our bug in a question shape, not
- * a vendor outage, and masking it as a labelled Gemini answer would hide it for good.
+ * a vendor outage, and masking it as a labelled Claude answer would hide it for good.
  *
  * Nothing thrown from this module carries resume text. These messages become log lines.
  */
@@ -116,7 +116,7 @@ export async function askNouls(
 ): Promise<Record<string, Judgement>> {
   // R6: JEV is asked only when its cut points were measured and a key is configured. Unmeasured
   // cuts are placeholders, and a placeholder band must never gate a count on the page — so this
-  // throws status 0 before any request, and every caller takes the permanent Gemini fallback.
+  // throws status 0 before any request, and every caller takes the permanent Claude fallback.
   if (!CUTS_MEASURED) throw new JevError(0, null, 'the JEV cut points are not measured (docs/notes/deps.md)')
 
   const key = process.env.TYPESAFE_API_KEY

@@ -1,5 +1,5 @@
 import { runLetterheadFill, type FilledLetterhead } from '@/ai/flows/letterheadFill'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { requireUser } from '@/lib/auth'
 import { getApplication, getProfile, updateApplication } from '@/lib/db'
 import { isCoverLetter, readLetterhead } from '@/lib/letter/letterhead'
@@ -9,7 +9,7 @@ import type { Application, Letterhead } from '@/lib/types'
 
 // The letterhead's sourceable fields, filled in two passes — the profile first, the model only
 // for what the profile could not settle. Node runtime (the default): `@/lib/db` reaches Firestore
-// through firebase-admin and the Genkit call needs it too; requireUser runs before either.
+// through firebase-admin, which needs it; requireUser runs before it and before the Claude call.
 //
 // Pass 1 is deterministic and costs nothing: the contact block the candidate filled in on their
 // profile, then whatever their facts happen to say. It is also what keeps the four of them out of

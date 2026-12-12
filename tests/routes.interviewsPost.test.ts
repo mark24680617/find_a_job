@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import type { PrepBriefInput } from '@/ai/flows/prepBrief'
 import type { Application, Fact, InterviewRound, PrepBrief, ProcessMap, Profile } from '@/lib/types'
 

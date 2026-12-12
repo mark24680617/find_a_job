@@ -1,32 +1,43 @@
-import { FlowOutputError, generateStructured, type GenerateCall, type Part, type ThinkingLevel } from '@/ai/genkit'
+import {
+  type ClaudeSetting,
+  FlowOutputError,
+  generateStructured,
+  type Part,
+  type StructuredCall,
+} from '@/ai/model'
 import { buildAnswerDraftPrompt, statedLimit, type AnswerDraftInput } from '@/ai/prompts/answerDraft'
 import { AnswerDraftOutSchema, type AnswerDraftOut } from '@/ai/schemas'
 import { countUnits } from '@/lib/countText'
 import { letterProblems } from '@/lib/letter/guard'
 
 /**
- * One of the flows that has to reason, and the only one whose output a human signs their name
- * to: it has to pick which story answers THIS question, keep every claim tied to a fact, count
- * its own words, and decide what it cannot know. It is at MEDIUM because, where the facts left a
+ * One of the flows that has to reason, and the only one whose output a human signs their name to:
+ * it has to pick which story answers THIS question, keep every claim tied to a fact, count its own
+ * words, and decide what it cannot know. It was at MEDIUM on Gemini because, where the facts left a
  * hole, no thinking wrote a story around it in about 6–7 of 9 samples and MEDIUM in 0 of 6
  * (docs/notes/deps.md, "Thinking levels per flow — evaluated 2026-09-14").
+ *
+ * On Claude it runs at Opus `high`, kept there by measurement (docs/notes/deps.md, "Claude
+ * settings per flow — measured 2026-12-10").
  */
-const THINKING_LEVEL: ThinkingLevel = 'MEDIUM'
+const SETTING: ClaudeSetting = { model: 'claude-opus-5-5', effort: 'high' }
 
 /**
- * A cover letter is three times the length of a form answer, it has a shape to hold across three
- * or four blocks, and it has to choose whether there is anything to bridge at all — none of which
- * is reasoning the letter's rules can do for it. It is at MEDIUM because with no thinking 8 of 8
- * replay letters invented claims about the candidate, and at MEDIUM none did. It keeps its own
- * constant because a MEDIUM-vs-HIGH letter test settled it separately: HIGH did not
- * beat MEDIUM consistently, and it attached supported facts to an unsupported employer or stack
- * more often, at roughly twice the wait (docs/notes/deps.md, "Thinking levels per flow — evaluated
- * 2026-09-14").
+ * A cover letter is three times the length of a form answer, it has a shape to hold across three or
+ * four blocks, and it has to choose whether there is anything to bridge at all — none of which is
+ * reasoning the letter's rules can do for it. It was at MEDIUM on Gemini because with no thinking 8
+ * of 8 replay letters invented claims about the candidate, and at MEDIUM none did. It keeps its own
+ * constant because a MEDIUM-vs-HIGH letter test settled it separately: HIGH did not beat MEDIUM
+ * consistently, and it attached supported facts to an unsupported employer or stack more often, at
+ * roughly twice the wait (docs/notes/deps.md, "Thinking levels per flow — evaluated 2026-09-14").
+ *
+ * On Claude it runs at Opus `high`, moved back from `medium` by the prompt verification of
+ * 2026-12-10 (docs/notes/deps.md, "Claude settings per flow — measured 2026-12-10").
  */
-const LETTER_THINKING_LEVEL: ThinkingLevel = 'MEDIUM'
+const LETTER_SETTING: ClaudeSetting = { model: 'claude-opus-5-5', effort: 'high' }
 
 /**
- * What the schema cannot see. Genkit checks the SHAPE of the output — a citation is a string
+ * What the schema cannot see. Zod checks the SHAPE of the output — a citation is a string
  * pair, a factId looks like `f<n>` — and shape is where its knowledge ends. It cannot know
  * that `f9` names no fact in this profile, that a claimSpan appears nowhere in the answer, or
  * that ninety words is ten too many. Those are the product's invariant, so they are enforced
@@ -120,7 +131,7 @@ const correction = (previous: AnswerDraftOut, problems: string[]): Part => ({
  */
 export async function runAnswerDraft(
   input: AnswerDraftInput,
-  generate?: GenerateCall,
+  generate?: StructuredCall,
 ): Promise<AnswerDraftOut> {
   const { system, parts } = buildAnswerDraftPrompt(input)
   const ask = (prompt: Part[]) =>
@@ -129,8 +140,7 @@ export async function runAnswerDraft(
         parts: prompt,
         system,
         schema: AnswerDraftOutSchema,
-        thinkingLevel:
-          input.question.kind === 'cover-letter' ? LETTER_THINKING_LEVEL : THINKING_LEVEL,
+        setting: input.question.kind === 'cover-letter' ? LETTER_SETTING : SETTING,
       },
       generate,
     )

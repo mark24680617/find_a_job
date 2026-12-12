@@ -3,7 +3,7 @@
  * guards already in its code, and writes numbers-only results (evals/README.md).
  *
  * npx tsx scripts/eval-flows.ts --dry-run
- * env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_GENAI_API_KEY npx tsx --env-file=.env.local scripts/eval-flows.ts --approve <usd>
+ * env -u ANTHROPIC_API_KEY -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_GENAI_API_KEY npx tsx --env-file=.env.local scripts/eval-flows.ts --approve <usd>
  *
  * The dry run needs no key and sends nothing: it prices the run and prints the figure to approve. A
  * paid run refuses to start without an `--approve` at least as high as its own estimate's ceiling.
@@ -19,17 +19,17 @@
  * that guard is not yet in place; a budget or quota alert on the key's project, set at the
  * provider, is the one control that does not depend on the agent's restraint.
  *
- * The Genkit plugin reads the key from the environment when a call is made; this script only checks
- * that one is present and never copies, prints or passes it. The check counts `GEMINI_API_KEY`
- * alone. The plugin would also take `GOOGLE_API_KEY` or `GOOGLE_GENAI_API_KEY`: a paid run removes
- * those two from its own environment before its capture, and a dry run, a comparison or a baseline
- * removes all three, so it has no key to send a call with. Node's `--env-file` does not override a
- * variable the shell already exports, so the paid launch line unsets all three first: the key that
- * pays is the one in `.env.local`.
+ * `callClaude` reads `ANTHROPIC_API_KEY` from the environment when a call is made; this script only
+ * checks that one is present and never copies, prints or passes it. The Gemini plugin's names are
+ * scrubbed too, though no flow the eval runs calls Gemini: a paid run removes `GOOGLE_API_KEY` and
+ * `GOOGLE_GENAI_API_KEY` from its own environment before its capture, and a dry run, a comparison
+ * or a baseline removes all four, so it has no key to send a call with. Node's `--env-file` does
+ * not override a variable the shell already exports, so the paid launch line unsets all four first:
+ * the key that pays is the one in `.env.local`.
  *
- * Everything printed passes through a mask that writes a key-shaped string as `[KEY]`, Genkit's own
- * logging included: the plugin logs each refused request whole, and a 403 for a suspended key
- * repeats the key. Genkit's errors, and anything written with console.error or console.warn, print
+ * Everything printed passes through a mask that writes a key-shaped string, Google's `AIza…` or
+ * Anthropic's `sk-ant-…`, as `[KEY]`, Genkit's own logging included: the plugin logs each refused
+ * request whole, and a 403 for a suspended key repeats the key. Genkit's errors, and anything written with console.error or console.warn, print
  * as one masked line each; Genkit's other levels print nothing.
  *
  * Outputs stay on this machine. Results and baselines hold numbers, ids and labels only; model
@@ -45,7 +45,7 @@ import { writeSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { logger } from 'genkit/logging'
-import { callGenkit } from '../src/ai/genkit'
+import { callClaude } from '../src/ai/claude'
 import { redact } from './eval/args'
 import { runCommand } from './eval/command'
 import { quietLogger } from './eval/quiet'
@@ -56,9 +56,9 @@ const print = (line: string) => {
   writeSync(1, `${line}\n`)
 }
 
-/** The names the Gemini plugin reads a key from at call time, in its order of preference. */
+/** The names a key is read from at call time: Claude's, then the Gemini plugin's in its order of preference. */
 const KEY_NAMES = {
-  all: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_API_KEY'],
+  all: ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_API_KEY'],
   fallbacks: ['GOOGLE_API_KEY', 'GOOGLE_GENAI_API_KEY'],
 }
 
@@ -68,11 +68,11 @@ logger.init(quiet)
 console.error = console.warn = quiet.error
 
 runCommand(process.argv.slice(2), {
-  inner: callGenkit,
+  inner: callClaude,
   now: () => new Date(),
   print,
   repoRoot: resolve(dirname(fileURLToPath(import.meta.url)), '..'),
-  hasKey: Boolean(process.env.GEMINI_API_KEY),
+  hasKey: Boolean(process.env.ANTHROPIC_API_KEY),
   random: Math.random,
   scrubKeys: (which) => {
     for (const name of KEY_NAMES[which]) delete process.env[name]

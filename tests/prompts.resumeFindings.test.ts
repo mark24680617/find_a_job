@@ -13,7 +13,13 @@ Output one entry per failure you can explain:
 - checkId: the id of the failure this entry explains, copied from the list handed over.
 - quote: a span of the resume below, copied exactly, that shows what the check found.
 - explanation: one or two sentences on what the resume does and why that check looks at it.
-- fix: one or two sentences on what to change, about this resume and not about resumes.
+  "who documents it" is where the check comes from: name the vendor or the person when that
+  helps, and leave out what it says about this app (a file, a doctrine, how the page shows a
+  flag), which means nothing to the candidate.
+- fix: one or two sentences on what to change, about this resume and not about resumes. Where
+  the change needs a date, a number or a name only the candidate knows, give its form and not
+  a value (the form the resume's other dates and lines use, or a plain placeholder where it has
+  none), and ask for the real value in askHuman: a value you make up reads as one to paste in.
 - askHuman: the question to put to the candidate when the fix needs something only they know,
   with why it is needed; null when the fix needs nothing from them.
 Hard rules:
@@ -69,6 +75,34 @@ describe('buildResumeFindingsPrompt', () => {
     expect(text).toContain('font-size')
     expect(text).toContain('b2 (failed: bullet-result, bullet-self-description): Responsible for the ledger.')
     expect(text).not.toContain('bullet-scale')
+  })
+
+  it('asks for a finding on every mark, line by line and id by id, with the true reason', () => {
+    // amended 2026-12-10 (spec §7.5, review fix): a marked line shows a fail mark on the page, so
+    // a line left without a finding is a mark that tells the candidate nothing.
+    expect(text).toContain(
+      [
+        'Lines the bullet checks marked, each with the ids it was marked under. An id names what',
+        'the line was marked as lacking: a measurable result, a specific action, the scale of the',
+        'work (how many, how large, how often, for whom), or more than a claim about what kind of',
+        'worker the candidate is. Each id listed on a line gets its own finding, under that id and',
+        'quoting from that line: the page shows a failing mark for each line and id, and a mark with',
+        'no finding beside it tells the candidate nothing about that line. Where the line plainly has',
+        'what an id asks for, say so in that finding rather than leaving the mark out; where it lacks',
+        'it, askHuman asks for what is missing.',
+      ].join('\n'),
+    )
+  })
+
+  it('says so when no line was marked', () => {
+    const none = buildResumeFindingsPrompt({
+      resumeText: 'Experience\nCut close from 6 days to 2.',
+      failures: [],
+      failedBullets: [],
+      today: '2026-09-21',
+    })
+    const noneText = none.parts.map((p) => ('text' in p ? p.text : '')).join('\n')
+    expect(noneText).toContain('Lines the bullet checks marked:\n(none)')
   })
 
   it('carries the source of each failure, so the finding can name who documents it', () => {

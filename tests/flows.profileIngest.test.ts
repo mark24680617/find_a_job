@@ -1,10 +1,18 @@
 import { describe, it, expect, vi } from 'vitest'
 import { runProfileIngest } from '@/ai/flows/profileIngest'
-import { FlowOutputError, type GenerateCall } from '@/ai/genkit'
-import { ProfileIngestOutSchema } from '@/ai/schemas'
+import { FlowOutputError, type StructuredCall } from '@/ai/model'
+import { STANDARD_KEYS } from '@/ai/prompts/profileIngest'
+import { ProfileIngestOutSchema, ProfileIngestWireSchema } from '@/ai/schemas'
+import { answer } from './fixtures/modelAnswer'
 
-// The Genkit call is injected, so this exercises the real prompt, the real schema and the
+// The model call is injected, so this exercises the real prompt, the real schema and the
 // real retry — everything except the network.
+
+/** The eight standard answers, each stated or `UNKNOWN`, as the wire schema requires them. */
+const eightKeys: Record<string, string> = {
+  ...Object.fromEntries(STANDARD_KEYS.map((key) => [key, 'UNKNOWN'])),
+  work_authorization: 'US citizen',
+}
 
 const out = {
   facts: [
@@ -15,48 +23,55 @@ const out = {
       tags: ['backend', 'performance'],
     },
   ],
-  standardAnswers: { work_authorization: 'UNKNOWN' },
+  standardAnswers: eightKeys,
   gaps: ['no end date for the Fenwick role'],
   // Required by the schema, blank where the document says nothing — a resume with a header
   // states some of the four, and two pasted sentences state none.
   contact: { name: 'Tom Candidate', email: '', phone: '', location: 'Portland, OR' },
 }
 
-interface SentRequest {
-  system?: string
-  prompt: unknown[]
-  output: { schema: unknown }
-  config: { thinkingConfig: { thinkingLevel: string } }
-}
+const input = { pastedText: 'resume' }
 
 describe('runProfileIngest', () => {
   it('returns the extracted profile', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: out }))
-    await expect(runProfileIngest({ pastedText: 'resume' }, generate)).resolves.toEqual(out)
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(out)))
+    await expect(runProfileIngest(input, generate)).resolves.toEqual(out)
   })
 
-  it('thinks at MEDIUM against the profile schema', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: out }))
-    await runProfileIngest({ pastedText: 'resume' }, generate)
+  it('asks Opus at high effort, with the system text and the pasted notes', async () => {
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(out)))
+    await runProfileIngest(input, generate)
 
-    const req = generate.mock.calls[0][0] as unknown as SentRequest
-    expect(req.config).toEqual({ thinkingConfig: { thinkingLevel: 'MEDIUM' } })
-    expect(req.output).toEqual({ schema: ProfileIngestOutSchema })
-    expect(req.system).toContain('You extract')
-    expect(req.prompt).toEqual([{ text: expect.stringContaining('resume') }])
+    const sent = generate.mock.calls[0][0]
+    expect(sent.setting).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+    expect(sent.system).toContain('You extract')
+    expect(sent.parts).toEqual([{ text: expect.stringContaining('resume') }])
+  })
+
+  it('asks for exactly the eight standard keys and returns them as the record the app stores', async () => {
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer({ ...out, standardAnswers: eightKeys })))
+    const res = await runProfileIngest(input, generate)
+    expect(generate.mock.calls[0][0].schema).toBe(ProfileIngestWireSchema)
+    expect(res.standardAnswers).toEqual(eightKeys)
+    expect(() => ProfileIngestOutSchema.parse(res)).not.toThrow()
+  })
+
+  it('refuses an answer that leaves a standard key out, after the one retry', async () => {
+    const seven = Object.fromEntries(Object.entries(eightKeys).filter(([key]) => key !== 'salary_expectation'))
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer({ ...out, standardAnswers: seven })))
+    await expect(runProfileIngest(input, generate)).rejects.toThrow(/standardAnswers\.salary_expectation/)
+    expect(generate).toHaveBeenCalledTimes(2)
   })
 
   it('rejects a fact the model gave no source for, rather than storing it', async () => {
     const unsourced = { ...out, facts: [{ ...out.facts[0], sourceSnippet: undefined }] }
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: unsourced }))
-    await expect(runProfileIngest({ pastedText: 'resume' }, generate)).rejects.toBeInstanceOf(
-      FlowOutputError,
-    )
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(unsourced)))
+    await expect(runProfileIngest(input, generate)).rejects.toBeInstanceOf(FlowOutputError)
     expect(generate).toHaveBeenCalledTimes(2)
   })
 
   it('does not call the model at all when there is nothing to read', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: out }))
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(out)))
     await expect(runProfileIngest({}, generate)).rejects.toThrow(/pdfBase64 or pastedText/)
     expect(generate).not.toHaveBeenCalled()
   })

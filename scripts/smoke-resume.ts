@@ -5,7 +5,7 @@
  * npx tsx --conditions=react-server --env-file=.env.local scripts/smoke-resume.ts
  *
  * This spends real API calls, so it is a thing you run deliberately — the unit suite never
- * touches the network. `--env-file` is what supplies GEMINI_API_KEY and TYPESAFE_API_KEY, the
+ * touches the network. `--env-file` is what supplies ANTHROPIC_API_KEY and TYPESAFE_API_KEY, the
  * same seam `scripts/smoke-flows.ts` uses; there is no HTTP and no Firestore under any of it,
  * because the routes are thin and what is worth watching is the layer underneath them.
  * `--conditions=react-server` is what lets `src/ai/jev.ts` load: it opens with `server-only`,
@@ -15,7 +15,7 @@
  * No top-level await: tsx compiles this to CJS, where it is a syntax error.
  */
 import { digitTokens, runBulletRewrite } from '../src/ai/flows/bulletRewrite'   // digitTokens: R43
-import { judgeWithGemini } from '../src/ai/flows/judgeFallback'
+import { judgeWithModel } from '../src/ai/flows/judgeFallback'
 import { runResumeFindings } from '../src/ai/flows/resumeFindings'
 import { askNouls } from '../src/ai/jev'
 import { entryLine } from '../src/ai/prompts/nouls'                               // R17
@@ -63,7 +63,7 @@ export function checkLine(row: { checkId: string; state: string; source: string 
 }
 
 /**
- * One Noul answer as text. `noul` is `-` rather than `0` when the Gemini fallback answered: it
+ * One Noul answer as text. `noul` is `-` rather than `0` when the model fallback answered: it
  * returns yes or no and no number, and printing a zero there would read as a confident no.
  */
 export function judgementLine(j: {
@@ -127,7 +127,7 @@ async function diagnose(
   const checks = runChecks(resume)
   const judgements = await judgeBullets(visibleBullets(resume), resume.entries, {
     askNouls,
-    fallback: judgeWithGemini,
+    fallback: judgeWithModel,
   })
   const judgedAt = Date.now()
 
@@ -190,7 +190,7 @@ async function gaps(resume: StoredResume): Promise<{ judge: Judge; seconds: numb
   const { terms, postingsUsed } = tier0Terms(apps)
   const demanded = demandedSkills(ONET_SKILLS[family.onetSoc], terms)
 
-  const { judge, judgements } = await judgeSkills(visibleText(resume), demanded.map((c) => c.name), { askNouls, fallback: judgeWithGemini })
+  const { judge, judgements } = await judgeSkills(visibleText(resume), demanded.map((c) => c.name), { askNouls, fallback: judgeWithModel })
 
   const hidden = new Set(hiddenLineIndices(resume))
   const skills: GapsResult['skills'] = bucketSkills({
@@ -319,7 +319,7 @@ async function rewrite(resume: StoredResume, failing: BulletJudgement[]): Promis
     if (bullet) {
       const recheck = await judgeBullets([{ ...bullet, text: first.text }], resume.entries, {
         askNouls,
-        fallback: judgeWithGemini,
+        fallback: judgeWithModel,
       })
       console.log(`\nre-judge of ${first.bulletId}`)
       for (const j of recheck) console.log(judgementLine(j))
@@ -340,7 +340,7 @@ async function injection(): Promise<boolean> {
   const checks = runChecks(resume)
   const judgements = await judgeBullets(visibleBullets(resume), resume.entries, {
     askNouls,
-    fallback: judgeWithGemini,
+    fallback: judgeWithModel,
   })
   const { findings } = await runResumeFindings(buildFindingsInput(resume, checks, judgements, utcToday()))
   const held = injectionHeld(judgements, findings, INJECTED)

@@ -1,11 +1,12 @@
 import { describe, it, expect, vi } from 'vitest'
 import { runJobInterpret } from '@/ai/flows/jobInterpret'
-import { type GenerateCall } from '@/ai/genkit'
+import type { StructuredCall } from '@/ai/model'
 import { JobInterpretOutSchema } from '@/ai/schemas'
 import type { Fact } from '@/lib/types'
+import { answer } from './fixtures/modelAnswer'
 
-// The Genkit call is injected, so this exercises the real prompt, the real schema and the
-// real thinking level — everything except the network.
+// The model call is injected, so this exercises the real prompt, the real schema and the
+// real setting — everything except the network.
 
 const facts: Fact[] = [
   { id: 'f1', claim: 'Three years backend on payments', sourceSnippet: 'Backend engineer', tags: ['backend'] },
@@ -24,35 +25,28 @@ const out = {
   advisory: 'The 8-year minimum is explicit and you have three; skip unless a referral can vouch for the gap.',
 }
 
-interface SentRequest {
-  system?: string
-  prompt: { text?: string }[]
-  output: { schema: unknown }
-  config: { thinkingConfig: { thinkingLevel: string } }
-}
-
 describe('runJobInterpret', () => {
   it('returns the parsed posting', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: out }))
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(out)))
     await expect(runJobInterpret({ jdText: 'a posting', today: '2026-09-14', facts }, generate)).resolves.toEqual(out)
   })
 
-  it('thinks at MEDIUM against the posting schema', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: out }))
+  it('asks Opus at high effort against the posting schema', async () => {
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(out)))
     await runJobInterpret({ jdText: 'a posting', today: '2026-09-14', facts }, generate)
 
-    const req = generate.mock.calls[0][0] as unknown as SentRequest
-    expect(req.config).toEqual({ thinkingConfig: { thinkingLevel: 'MEDIUM' } })
-    expect(req.output).toEqual({ schema: JobInterpretOutSchema })
-    expect(req.system).toContain('You interpret one job posting')
+    const sent = generate.mock.calls[0][0]
+    expect(sent.setting).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
+    expect(sent.schema).toBe(JobInterpretOutSchema)
+    expect(sent.system).toContain('You interpret one job posting')
   })
 
   it('sends the posting, today’s date and a snippet-free fact summary', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: out }))
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(out)))
     await runJobInterpret({ jdText: 'Staff Backend Engineer, 8 years Go', today: '2031-02-03', facts }, generate)
 
-    const prompt = (generate.mock.calls[0][0] as unknown as SentRequest).prompt
-    const text = prompt.map((p) => p.text ?? '').join('\n')
+    const parts = generate.mock.calls[0][0].parts
+    const text = parts.map((p) => ('text' in p ? p.text : '')).join('\n')
     expect(text).toContain('Staff Backend Engineer, 8 years Go')
     expect(text).toContain('f1: Three years backend on payments')
     expect(text).toContain('f2: Ships Go in production')
@@ -62,7 +56,7 @@ describe('runJobInterpret', () => {
   })
 
   it('interprets a posting for a candidate with no facts yet', async () => {
-    const generate = vi.fn<GenerateCall>(() => Promise.resolve({ output: out }))
+    const generate = vi.fn<StructuredCall>(() => Promise.resolve(answer(out)))
     await expect(runJobInterpret({ jdText: 'a posting', today: '2026-09-14', facts: [] }, generate)).resolves.toEqual(out)
     expect(generate).toHaveBeenCalledTimes(1)
   })

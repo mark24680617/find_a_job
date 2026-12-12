@@ -27,7 +27,7 @@ vi.mock('@/adapters/http', () => ({ getGuardedText }))
 import { POST as reconcile } from '@/app/api/profile/reconcile/route'
 import { POST as apply } from '@/app/api/profile/apply/route'
 import { FetchBlockedError } from '@/adapters/types'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 
 const stored: Profile = {
   facts: [

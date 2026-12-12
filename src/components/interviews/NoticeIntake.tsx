@@ -17,14 +17,15 @@ import type { InterviewRound } from '@/lib/types'
 
 /**
  * The two model calls behind this — the notice read, then the brief written for it. The
- * timings are measured, not guessed: the pair came back in about seven seconds against the
- * live model, so the second line lands while the first call is still out and the third around
+ * timings are measured, not guessed: on Claude the notice read has a p50 of 7.5 seconds (the
+ * fastest 5.7) and the brief one of 16, about 24 for the pair (docs/notes/deps.md, "Waits on
+ * Claude"), so the second line lands while the first call is still out and the third around
  * the time the brief starts.
  */
 const STAGES = [
   { at: 0, text: 'Reading the notice…' },
   { at: 2_500, text: 'Working out the round, the time and who is on it…' },
-  { at: 5_000, text: 'Writing the brief for this round…' },
+  { at: 7_500, text: 'Writing the brief for this round…' },
 ] as const
 
 interface Props {
@@ -106,7 +107,7 @@ export function NoticeIntake({ appId, onLogged, onCancel }: Props) {
             busy={busy}
             className="min-w-0 flex-1"
             stages={STAGES}
-            note="Usually takes 5–15 seconds — two readings, the notice and the brief."
+            note="Usually takes 5–30 seconds — two readings, the notice and the brief."
           >
             <p className="max-w-[46ch] text-sm text-ink-3">
               It won’t guess a date the notice doesn’t state.

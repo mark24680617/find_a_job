@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Working } from '@/components/Working'
 import { apiFetch } from '@/lib/apiFetch'
+import { MAX_SHOT_SIDE, MAX_SHOTS, tooLargeToRead } from '@/lib/formShots'
 import { isCoverLetter } from '@/lib/letter/letterhead'
 import { readable } from '@/lib/readable'
 import type { Application } from '@/lib/types'
@@ -30,6 +31,14 @@ type Shot = { name: string; base64: string; mime: (typeof IMAGE_MIMES)[number] }
 
 const isImageMime = (mime: string): mime is Shot['mime'] =>
   (IMAGE_MIMES as readonly string[]).includes(mime)
+
+/** An image's size in pixels, from the browser's own decode of it. */
+async function imageSize(file: File): Promise<{ width: number; height: number }> {
+  const bitmap = await createImageBitmap(file)
+  const { width, height } = bitmap
+  bitmap.close()
+  return { width, height }
+}
 
 /** Strips the `data:image/png;base64,` prefix the FileReader adds. */
 function readImageAsBase64(file: File): Promise<string> {
@@ -84,12 +93,32 @@ export function QuestionsIntake({ app, onParsed, onCancel, append = false, onWri
     setError('')
     const added: Shot[] = []
     for (const file of Array.from(files)) {
+      // Past MAX_SHOTS images in one request Claude holds every one to a stricter size (`@/lib/formShots`).
+      if (shots.length + added.length >= MAX_SHOTS) {
+        setError(`That’s more than ${MAX_SHOTS} screenshots. Paste the rest of the questions as text.`)
+        break
+      }
       if (!isImageMime(file.type)) {
         setError('Screenshots only — PNG, JPEG or WebP.')
         continue
       }
       if (file.size > MAX_IMAGE_BYTES) {
         setError('That image is over 6 MB. Try a smaller screenshot.')
+        continue
+      }
+      // Claude refuses an image over MAX_SHOT_SIDE px on a side, which a full-page capture of a long
+      // form passes easily; sent, it would fail the whole parse with a "try again" that cannot help.
+      let size: { width: number; height: number }
+      try {
+        size = await imageSize(file)
+      } catch {
+        setError('That image could not be read.')
+        continue
+      }
+      if (tooLargeToRead(size.width, size.height)) {
+        setError(
+          `That image is over ${MAX_SHOT_SIDE.toLocaleString('en-US')} pixels tall or wide. Split it into shorter screenshots, or shrink it.`,
+        )
         continue
       }
       try {

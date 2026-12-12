@@ -5,7 +5,7 @@ import { AppShell, useUnsavedChanges } from '@/components/AppShell'
 import { Working } from '@/components/Working'
 import { FactBank } from '@/components/profile/FactBank'
 import { GapAnswers } from '@/components/profile/GapAnswers'
-import { ReconcilePanel } from '@/components/profile/ReconcilePanel'
+import { ReconcilePanel, firstReadStages } from '@/components/profile/ReconcilePanel'
 import { StandardAnswers } from '@/components/profile/StandardAnswers'
 import { VoiceRules } from '@/components/profile/VoiceRules'
 import { apiFetch } from '@/lib/apiFetch'
@@ -492,18 +492,7 @@ function ProfileVault() {
             <Working
               busy={busy === 'reconciling' && !review}
               className="min-w-0 flex-1"
-              stages={[
-                {
-                  at: 0,
-                  text: pdf
-                    ? 'Reading your resume…'
-                    : url.trim() !== ''
-                      ? 'Fetching that page…'
-                      : 'Reading your notes…',
-                },
-                { at: 10_000, text: 'Comparing with what I already know…' },
-                { at: 25_000, text: 'Almost there — working out what would change…' },
-              ]}
+              stages={firstReadStages(pdf ? 'pdf' : url.trim() !== '' ? 'url' : 'notes')}
               note="Usually takes 30–60 seconds."
             >
               <p className="max-w-[52ch] text-sm text-ink-3">

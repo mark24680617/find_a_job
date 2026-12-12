@@ -19,7 +19,9 @@ describe('evals/ ignore rules and README', () => {
 
   it('documents the dry run before any paid run', () => {
     const readme = read('evals/README.md')
-    for (const text of ['--dry-run', '--approve', 'numbers only', 'XHIGH']) expect(readme).toContain(text)
+    for (const text of ['--dry-run', '--approve', 'numbers only', '`xhigh`', '`low` or `max` not an allowed effort']) {
+      expect(readme).toContain(text)
+    }
     expect(readme.indexOf('--dry-run')).toBeLessThan(readme.indexOf('--approve'))
   })
 })

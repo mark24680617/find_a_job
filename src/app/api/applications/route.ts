@@ -1,13 +1,15 @@
 import { fetchPosting, FetchBlockedError } from '@/adapters'
 import { runJobInterpret } from '@/ai/flows/jobInterpret'
+import { FlowOutputError } from '@/ai/model'
+import type { JobInterpretOut } from '@/ai/schemas'
 import { requireUser } from '@/lib/auth'
 import { utcToday } from '@/lib/dates'
 import { createApplication, getProfile, listApplications } from '@/lib/db'
 import type { Application } from '@/lib/types'
 
 // One application per company·role. POST creates one from a posting URL or pasted JD text;
-// GET lists them, newest first. Node runtime (the default): firebase-admin and the Genkit
-// call both need it, and requireUser runs before either a fetch or the model is touched.
+// GET lists them, newest first. Node runtime (the default): firebase-admin needs it, and the
+// Claude call runs beside it; requireUser runs before either a fetch or the model is touched.
 
 /** A field the client either sent as a usable string or did not usefully send at all. */
 function readString(body: unknown, key: string): string | undefined {
@@ -66,7 +68,17 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   const profile = await getProfile(user.uid)
-  const parsed = await runJobInterpret({ jdText: src.jdText, today: utcToday(), facts: profile.facts })
+  let parsed: JobInterpretOut
+  try {
+    parsed = await runJobInterpret({ jdText: src.jdText, today: utcToday(), facts: profile.facts })
+  } catch (error) {
+    // The model call failed. Its message says how, never what the provider or the model sent, so it
+    // reaches the wire as a 422 the screen can show, not a 500 whose logged cause chain does.
+    if (error instanceof FlowOutputError) {
+      return Response.json({ error: error.message }, { status: 422 })
+    }
+    throw error
+  }
 
   const now = new Date().toISOString()
   // Company and role: the user's correction first (Ashby/Lever hand back a slug-derived

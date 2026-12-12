@@ -22,6 +22,7 @@ vi.mock('@/adapters/http', () => ({ getGuardedText }))
 import { GET, PUT } from '@/app/api/profile/route'
 import { POST } from '@/app/api/profile/ingest/route'
 import { FetchBlockedError } from '@/adapters/types'
+import { FlowOutputError } from '@/ai/model'
 
 const stored: Profile = {
   facts: [{ id: 'f1', claim: 'Owns the payments service', sourceSnippet: 'Owns it', tags: ['backend'] }],
@@ -164,6 +165,15 @@ describe('POST /api/profile/ingest', () => {
     requireUser.mockResolvedValue(new Response('{"error":"invalid token"}', { status: 401 }))
     expect((await POST(post({ pastedText: 'a resume' }))).status).toBe(401)
     expect(runProfileIngest).not.toHaveBeenCalled()
+  })
+
+  // Not a 500, whose logged `cause` chain carries the SDK's error and a fragment of the answer.
+  it('turns a flow that failed twice into a 422 with its message, writing nothing', async () => {
+    runProfileIngest.mockRejectedValue(new FlowOutputError('generateStructured failed after one retry (HTTP 529)'))
+    const res = await POST(post({ pastedText: 'a resume' }))
+    expect(res.status).toBe(422)
+    await expect(res.json()).resolves.toEqual({ error: 'generateStructured failed after one retry (HTTP 529)' })
+    expect(setProfile).not.toHaveBeenCalled()
   })
 })
 

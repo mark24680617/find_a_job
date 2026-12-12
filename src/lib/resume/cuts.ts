@@ -12,10 +12,10 @@
  * NOT MEASURED. docs/notes/deps.md, "Cut points (spec §6.1)", reads "JEV not reachable, 2026-09-25":
  * the probe could not reach JEV, so the three numbers below are placeholders that satisfy the
  * band's invariants and nothing more. CUTS_MEASURED is false, so no live path asks JEV and none
- * of these is ever applied — the product runs the Gemini fallback, named on the page. When A4
+ * of these is ever applied — the product runs the model fallback, named on the page. When A4
  * measures them, Task A8's measured form replaces this file and sets CUTS_MEASURED to true.
  *
- * The Gemini fallback has no band at all: `yes` is `pass`, `no` is `fail`, nothing is
+ * The model fallback has no band at all: `yes` is `pass`, `no` is `fail`, nothing is
  * `unjudged`, and the denominator is the same four questions. These two numbers do not apply to
  * it, and `toVerdict` takes the judge for exactly that reason.
  */
@@ -40,5 +40,5 @@ export const FAIL_AT = 0.3
 export const REPEAT_SPREAD = 0.05
 
 /** False: deps.md records "JEV not reachable, 2026-09-25" under "Cut points". Tasks C5 and C8 keep
- * the Gemini fallback until this is true. */
+ * the model fallback until this is true. */
 export const CUTS_MEASURED = false

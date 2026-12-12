@@ -1,14 +1,17 @@
-import { generateStructured, type GenerateCall, type ThinkingLevel } from '@/ai/genkit'
+import { type ClaudeSetting, generateStructured, type StructuredCall } from '@/ai/model'
 import { buildTakeHomeDigestPrompt, type TakeHomeDigestPromptInput } from '@/ai/prompts/takeHomeDigest'
 import { TakeHomeDigestOutSchema, type TakeHomeDigestOut } from '@/ai/schemas'
 import { verifyQuotes } from '@/lib/research/quotes'
 
 /**
- * Summarising one page is transcription-shaped work, as the process map's digest is. It is set to
- * LOW because the 2026-09-14 evaluation found no measurable gain from thinking here
+ * Summarising one page is transcription-shaped work, as the process map's digest is. It was set to
+ * LOW on Gemini because the 2026-09-14 evaluation found no measurable gain from thinking here
  * (docs/notes/deps.md, "Thinking levels per flow — evaluated 2026-09-14").
+ *
+ * On Claude it runs at Opus `medium`, kept there by measurement (docs/notes/deps.md, "Claude
+ * settings per flow — measured 2026-12-10").
  */
-const THINKING_LEVEL: ThinkingLevel = 'LOW'
+const SETTING: ClaudeSetting = { model: 'claude-opus-5-5', effort: 'medium' }
 
 /**
  * One write-up in — what it says about this company's take-home out, with every quote checked
@@ -22,11 +25,11 @@ const THINKING_LEVEL: ThinkingLevel = 'LOW'
  */
 export async function runTakeHomeDigest(
   input: TakeHomeDigestPromptInput,
-  generate?: GenerateCall,
+  generate?: StructuredCall,
 ): Promise<TakeHomeDigestOut> {
   const { system, parts } = buildTakeHomeDigestPrompt(input)
   const out = await generateStructured(
-    { parts, system, schema: TakeHomeDigestOutSchema, thinkingLevel: THINKING_LEVEL },
+    { parts, system, schema: TakeHomeDigestOutSchema, setting: SETTING },
     generate,
   )
   // The prompt asks for verbatim; this is where the asking stops and the property begins.

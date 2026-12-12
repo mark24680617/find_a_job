@@ -1,4 +1,4 @@
-import { JUDGE_FALLBACK_MODEL, judgeWithGemini } from '@/ai/flows/judgeFallback'
+import { JUDGE_FALLBACK_MODEL, judgeWithModel } from '@/ai/flows/judgeFallback'
 import { JevError, JEV_MAX_QUESTIONS, type Judge, type Noul, type askNouls as AskNouls } from '@/ai/jev'
 import { BULLET_NOUL_IDS, bulletNouls } from '@/ai/nouls'
 import { JUDGE_FALLBACK_GAPS_SYSTEM } from '@/ai/prompts/judgeFallback'
@@ -21,7 +21,7 @@ import { toVerdict } from '@/lib/resume/verdict'
  * exception is a status-0 failure (timeout, transport, malformed answer): it closes JEV for the rest
  * of the run, because each one costs JEV_TIMEOUT_MS and stacked serially they would outrun §2's 300 s.
  *
- * `deps` is injected so the route's test needs neither vendor, the same seam `GenerateCall` is.
+ * `deps` is injected so the route's test needs neither vendor, the same seam `StructuredCall` is.
  * The caller passes `visibleBullets(resume)`: hidden lines are excluded from every model input on
  * this feature (§8), and this signature carries no line records to decide that from.
  */
@@ -31,7 +31,7 @@ export type Answered = Omit<BulletJudgement, 'bulletId' | 'questionId'>
 
 export interface JudgeDeps {
   askNouls: typeof AskNouls
-  fallback: typeof judgeWithGemini
+  fallback: typeof judgeWithModel
   /**
    * R6's gate, injected by tests and by Stage D once a batch has fallen back (D6 and D7b abandon
    * JEV for the rest of a run on the first non-422 failure). Defaults to `jevEnabled()`.
@@ -44,18 +44,19 @@ export interface JudgeDeps {
 /**
  * JEV is asked only when its cut points were measured and a key is configured (amended
  * 2026-09-24, R6). On A4's no-JEV branch `CUTS_MEASURED` is false and the numerals in cuts.ts are
- * placeholders, so the permanent Gemini fallback answers every question and the page names it.
+ * placeholders, so the permanent model fallback answers every question and the page names it.
  */
 export function jevEnabled(): boolean {
   return CUTS_MEASURED && Boolean(process.env.TYPESAFE_API_KEY)
 }
 
 /**
- * One JEV-or-Gemini call with the 422 rule and the judge stamp in it (amended 2026-09-24, R50) —
+ * One JEV-or-fallback call with the 422 rule and the judge stamp in it (amended 2026-09-24, R50) —
  * the one place the rule lives. `judgeBullets` calls it per bullet; Tasks D6 and D7b call it per
- * K-split skill batch. JEV when the gate is open; Gemini on any `JevError` that is not a 422; the
- * 422 rethrown, because it names the offending field and is our bug in a question shape, and
- * masking it as a labelled Gemini answer would hide it for as long as the shape stayed wrong.
+ * K-split skill batch. JEV when the gate is open; the model fallback on any `JevError` that is not
+ * a 422; the 422 rethrown, because it names the offending field and is our bug in a question
+ * shape, and masking it as a labelled fallback answer would hide it for as long as the shape stayed
+ * wrong. The fallback's answers are stamped `claude`; `gemini` is never written again.
  */
 export async function askWithFallback(
   state: string,
@@ -89,16 +90,16 @@ export async function askWithFallback(
 
   const answers = await deps.fallback(state, questions, undefined, deps.fallbackSystem)
   return {
-    judge: 'gemini',
+    judge: 'claude',
     answers: Object.fromEntries(
       ids.map((id) => [
         id,
         {
-          // Gemini returns no number, and a zero here would read as a confident fail.
+          // The model fallback returns no number, and a zero here would read as a confident fail.
           noul: null,
-          verdict: toVerdict(null, 'gemini', answers[id]),
+          verdict: toVerdict(null, 'claude', answers[id]),
           model: JUDGE_FALLBACK_MODEL,
-          judge: 'gemini' as const,
+          judge: 'claude' as const,
         },
       ]),
     ),
@@ -189,7 +190,7 @@ export async function judgeSkills(
     })
   for (const batch of skillQuestionBatches(names, JEV_MAX_QUESTIONS)) {
     const one = await ask(batch)
-    if (one.judge === 'gemini' && !abandoned) {
+    if (one.judge === 'claude' && !abandoned) {
       abandoned = true
       for (const earlier of asked) Object.assign(earlier, await ask(earlier.batch))
     }
@@ -206,5 +207,5 @@ export async function judgeSkills(
       judgements[name] = answer ? { bulletId: '', questionId: id, ...answer } : null
     }
   }
-  return { judge: abandoned ? 'gemini' : 'jev', judgements }
+  return { judge: abandoned ? 'claude' : 'jev', judgements }
 }

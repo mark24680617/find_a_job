@@ -12,7 +12,7 @@ import type { BulletJudgement, CheckResult, StoredResume } from '@/lib/resume/ty
 
 import { JevError } from '@/ai/jev'
 import { BULLET_NOUL_IDS } from '@/ai/nouls'
-import { JUDGE_CONCURRENCY, askWithFallback, jevEnabled, judgeBullets } from '@/lib/resume/judge'
+import { JUDGE_CONCURRENCY, askWithFallback, jevEnabled, judgeBullets, judgeSkills } from '@/lib/resume/judge'
 
 // The cut points come from Task A4's probe against the owner's labels on the §10 fixtures, so the
 // numbers are not written here — the relationships are. A value between the two cuts is
@@ -43,13 +43,19 @@ describe('toVerdict', () => {
   })
 
   it('has no band on the fallback: yes is pass, no is fail, nothing is unjudged', () => {
-    expect(toVerdict(null, 'gemini', 'yes')).toBe('pass')
-    expect(toVerdict(null, 'gemini', 'no')).toBe('fail')
+    expect(toVerdict(null, 'claude', 'yes')).toBe('pass')
+    expect(toVerdict(null, 'claude', 'no')).toBe('fail')
+  })
+
+  it('verdict reads a stored gemini judgement and a new claude one the same way', () => {
+    expect(toVerdict(null, 'claude', 'yes')).toEqual(toVerdict(null, 'gemini', 'yes'))
+    expect(toVerdict(null, 'claude', 'no')).toEqual(toVerdict(null, 'gemini', 'no'))
+    expect(toVerdict(null, 'claude', null)).toEqual(toVerdict(null, 'gemini', null))
   })
 
   it('is unjudged when the judge that was named answered nothing usable', () => {
     expect(toVerdict(null, 'jev', null)).toBe('unjudged')
-    expect(toVerdict(null, 'gemini', null)).toBe('unjudged')
+    expect(toVerdict(null, 'claude', null)).toBe('unjudged')
   })
 
   it('keeps the denominator at four whichever judge answered', () => {
@@ -139,10 +145,10 @@ describe('judgeBullets', () => {
       })
       const out = await judgeBullets([bullets[0]], entries, { askNouls, fallback, jevEnabled: true })
       expect(fallback).toHaveBeenCalledTimes(1)
-      expect(out.every((j) => j.judge === 'gemini')).toBe(true)
+      expect(out.every((j) => j.judge === 'claude')).toBe(true)
       expect(out.every((j) => j.noul === null)).toBe(true)
       expect(out.map((j) => j.verdict)).toEqual(['pass', 'pass', 'fail', 'pass'])
-      expect(out[0].model).toBe('gemini-4-hydrogen')
+      expect(out[0].model).toBe('claude-opus-5-5')
     }
   })
 
@@ -165,7 +171,7 @@ describe('judgeBullets', () => {
     })
     const out = await judgeBullets(bullets, entries, { askNouls, fallback, jevEnabled: true })
     expect(out.filter((j) => j.bulletId === 'b1').every((j) => j.judge === 'jev')).toBe(true)
-    expect(out.filter((j) => j.bulletId === 'b2').every((j) => j.judge === 'gemini')).toBe(true)
+    expect(out.filter((j) => j.bulletId === 'b2').every((j) => j.judge === 'claude')).toBe(true)
   })
 
   it('stops asking JEV for the rest of the run after a timeout, but keeps asking after a 529', async () => {
@@ -180,7 +186,7 @@ describe('judgeBullets', () => {
     const outA = await judgeBullets(five, entries, { askNouls: timedOut, fallback: fallbackA, jevEnabled: true })
     expect(timedOut).toHaveBeenCalledTimes(JUDGE_CONCURRENCY)
     expect(fallbackA).toHaveBeenCalledTimes(5)
-    expect(outA.every((j) => j.judge === 'gemini')).toBe(true)
+    expect(outA.every((j) => j.judge === 'claude')).toBe(true)
 
     const overloaded = vi.fn().mockRejectedValue(new JevError(529, null, 'the judge answered 529'))
     const fallbackB = vi.fn().mockResolvedValue(answers)
@@ -190,7 +196,7 @@ describe('judgeBullets', () => {
   })
 
   it('asks JEV nothing when the gate is shut, and every row is the fallback’s', async () => {
-    // R6: unmeasured cut points or no key — the permanent Gemini fallback, named on the page.
+    // R6: unmeasured cut points or no key — the permanent model fallback, named on the page.
     const askNouls = vi.fn()
     const fallback = vi.fn().mockResolvedValue({
       result: 'yes', action: 'yes', scale: 'yes', 'self-description': 'yes',
@@ -198,7 +204,7 @@ describe('judgeBullets', () => {
     const out = await judgeBullets(bullets, entries, { askNouls, fallback, jevEnabled: false })
     expect(askNouls).not.toHaveBeenCalled()
     expect(fallback).toHaveBeenCalledTimes(2)
-    expect(out.every((j) => j.judge === 'gemini')).toBe(true)
+    expect(out.every((j) => j.judge === 'claude')).toBe(true)
   })
 
   it('opens the gate only when the cut points were measured and a key is set', () => {
@@ -279,7 +285,7 @@ describe('judgeBullets', () => {
       )
     })
 
-    it('lets bullets in flight finish on JEV after a timeout, and sends every later bullet to Gemini', async () => {
+    it('lets bullets in flight finish on JEV after a timeout, and sends every later bullet to the fallback', async () => {
       const { pending, askNouls } = pendingCalls()
       const fallback = vi.fn().mockResolvedValue(fallbackAnswers)
       let done = false
@@ -296,7 +302,7 @@ describe('judgeBullets', () => {
       expect(askNouls.mock.calls.map(([state]) => /(b\d+)\.$/.exec(state)![1])).toEqual(['b1', 'b2', 'b3', 'b4'])
       const judgeOf = (id: string) => [...new Set(out.filter((j) => j.bulletId === id).map((j) => j.judge))]
       for (const id of ['b1', 'b3', 'b4']) expect(judgeOf(id)).toEqual(['jev'])
-      for (const id of ['b2', 'b5', 'b6', 'b7', 'b8']) expect(judgeOf(id)).toEqual(['gemini'])
+      for (const id of ['b2', 'b5', 'b6', 'b7', 'b8']) expect(judgeOf(id)).toEqual(['claude'])
       expect(fallback).toHaveBeenCalledTimes(5)
       expect([...new Set(out.map((j) => j.bulletId))]).toEqual(['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'b7', 'b8'])
     })
@@ -312,8 +318,30 @@ describe('askWithFallback', () => {
     const out = await askWithFallback('the whole visible resume', questions, {
       askNouls, fallback, jevEnabled: true, fallbackSystem: 'GAPS SYSTEM',
     })
-    expect(out.judge).toBe('gemini')
-    expect(out.answers.s1).toEqual({ noul: null, verdict: 'fail', model: 'gemini-4-hydrogen', judge: 'gemini' })
+    expect(out.judge).toBe('claude')
+    expect(out.answers.s1).toEqual({ noul: null, verdict: 'fail', model: 'claude-opus-5-5', judge: 'claude' })
     expect(fallback.mock.calls[0][3]).toBe('GAPS SYSTEM')
+  })
+})
+
+describe('the fallback judge’s stamp', () => {
+  // The fallback is Claude now. A stored `gemini` judgement still reads (toVerdict, JUDGE_NAME),
+  // but nothing this code runs writes one again.
+  it('a fallback judgement is stamped claude, never gemini', async () => {
+    const askNouls = vi.fn().mockRejectedValue(new JevError(529, null, 'the judge answered 529'))
+    const fallback = vi.fn(async (_state: string, questions: Record<string, unknown>) =>
+      Object.fromEntries(Object.keys(questions).map((id) => [id, 'yes' as const])),
+    )
+
+    const bullets = [{ id: 'b1', entryIndex: 0, lines: [4], text: 'Cut reconciliation from 4 hours to 18 minutes.' }]
+    const judged = await judgeBullets(bullets, [], { askNouls, fallback, jevEnabled: true })
+    expect(judged).toHaveLength(4)
+    expect(judged.every((j) => j.judge === 'claude' && j.model === 'claude-opus-5-5')).toBe(true)
+
+    const result = await judgeSkills('the whole visible resume', ['PostgreSQL', 'Kubernetes'], { askNouls, fallback })
+    expect(result.judge).toBe('claude')
+    const judgements = Object.values(result.judgements)
+    expect(judgements).toHaveLength(2)
+    expect(judgements.every((j) => j?.judge === 'claude')).toBe(true)
   })
 })

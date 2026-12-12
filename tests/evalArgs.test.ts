@@ -8,14 +8,20 @@ import {
   parseArgs,
   redact,
   resultsFileProblem,
+  settingsFlag,
   uncoveredCases,
+  type EvalArgs,
 } from '../scripts/eval/args'
+import { PRICED_MODELS } from '../scripts/eval/estimate'
 import { caseErrorLabel } from '../scripts/eval/runner'
 
 const NOW = new Date('2026-11-19T12:34:56Z')
-const XHIGH = "XHIGH cannot be sent through Genkit 1.41: the plugin's thinking-level enum stops at HIGH, so it is not swept"
+/** One command line, split on spaces; read as either outcome, so a test names the field it expects. */
+const parse = (line: string): Partial<EvalArgs> & { error?: string } => parseArgs(line.split(' '), NOW)
 const OWN =
-  "own cannot be combined with explicit levels: an own run records each flow's own level and would merge with that level's sweep"
+  "own cannot be combined with explicit settings: an own run records each flow's own setting and would merge with that setting's sweep"
+const NOT_CLAUDE =
+  "model: not a Claude run: a file from before the move to Claude is keyed by thinking level, and is read beside a Claude run's, never compared with it or estimated from"
 const MODES = 'choose one of --dry-run, --write-baseline, --compare, or a paid run'
 const APPROVE = '--approve must be a dollar amount, like 13.42'
 
@@ -29,25 +35,26 @@ const metrics = {
   transientRetries: 0,
   dropped: {},
   secondsP50: 5,
+  fallbackServed: 0,
   secondsP95: 10,
-  tokens: { input: 1000, output: 200, thought: 300 },
+  tokens: { input: 1000, output: 500, cacheRead: 0, cacheWrite: 0 },
 }
 
 const resultsFile = (tokens: unknown = metrics.tokens) => ({
   schema: 1,
-  model: 'gemini-4-hydrogen',
+  model: 'claude',
   runAt: '2026-11-19T10:00:00.000Z',
   runs: 3,
   cases: ['job-interpret'],
   skipped: [],
-  flows: { jobInterpret: { MEDIUM: { ...metrics, tokens } } },
+  flows: { jobInterpret: { 'claude-opus-5-5/medium': { ...metrics, tokens } } },
 })
 
 describe('parseArgs', () => {
-  it('defaults to each flow’s own level, three runs, a dated output directory, a paid run', () => {
+  it('defaults to each flow’s own setting, three runs, a dated output directory, a paid run', () => {
     expect(parseArgs([], NOW)).toEqual({
       mode: 'run',
-      levels: ['own'],
+      settings: ['own'],
       runs: 3,
       out: 'evals/out/20261119-123456',
       judge: false,
@@ -58,12 +65,38 @@ describe('parseArgs', () => {
 
   it('parses a sweep', () => {
     expect(
-      parseArgs(['--levels', 'LOW,MEDIUM,HIGH', '--runs', '3', '--flows', 'coverLetter,answerDraft', '--judge'], NOW),
-    ).toMatchObject({ mode: 'run', levels: ['LOW', 'MEDIUM', 'HIGH'], runs: 3, flows: ['coverLetter', 'answerDraft'], judge: true })
+      parseArgs(['--settings', 'opus/medium,opus/high,opus/xhigh', '--runs', '3', '--flows', 'coverLetter,answerDraft', '--judge'], NOW),
+    ).toMatchObject({
+      mode: 'run',
+      settings: [
+        { model: 'claude-opus-5-5', effort: 'medium' },
+        { model: 'claude-opus-5-5', effort: 'high' },
+        { model: 'claude-opus-5-5', effort: 'xhigh' },
+      ],
+      runs: 3,
+      flows: ['coverLetter', 'answerDraft'],
+      judge: true,
+    })
   })
 
-  it('refuses XHIGH, and says why', () => {
-    expect(parseArgs(['--levels', 'low,xhigh'], NOW)).toEqual({ error: XHIGH })
+  it('parses --settings into allowed settings only', () => {
+    expect(parse('--settings opus/high,sonnet/medium').settings).toEqual([
+      { model: 'claude-opus-5-5', effort: 'high' },
+      { model: 'claude-sonnet-5-5', effort: 'medium' },
+    ])
+    expect(parse('--settings opus/max')).toEqual({ error: 'max is not an allowed effort: medium, high or xhigh' })
+    expect(parse('--settings opus/low')).toEqual({ error: 'low is not an allowed effort: medium, high or xhigh' })
+    expect(parse('--settings haiku/high')).toEqual({ error: 'haiku is not an allowed model: opus or sonnet' })
+    expect(parse('--settings fable/high')).toEqual({ error: 'fable is not an allowed model: opus or sonnet' })
+    expect(parse('--levels LOW')).toEqual({ error: '--levels is replaced by --settings' })
+  })
+
+  it('takes a setting only as model/effort, in short names and lower case', () => {
+    for (const bad of ['opus', 'opus/high/x', '/high', 'claude-opus-5-5/high', 'Opus/high']) {
+      expect(parse(`--settings ${bad}`), bad).toEqual({ error: expect.stringMatching(/is not (a setting: write model\/effort|an allowed model)/) })
+    }
+    expect(parse('--settings opus')).toEqual({ error: 'opus is not a setting: write model/effort, like opus/high, or own' })
+    expect(parse('--settings opus/HIGH')).toEqual({ error: 'HIGH is not an allowed effort: medium, high or xhigh' })
   })
 
   it('refuses an unknown flag, flow or case, and a bad --runs', () => {
@@ -77,9 +110,9 @@ describe('parseArgs', () => {
     expect(parseArgs(['--dry-run', '--compare', 'a.json'], NOW)).toEqual({ error: MODES })
   })
 
-  it('refuses own mixed with explicit levels', () => {
-    expect(parseArgs(['--levels', 'LOW,own'], NOW)).toEqual({ error: OWN })
-    expect(parseArgs(['--levels', 'own'], NOW)).toMatchObject({ levels: ['own'] })
+  it('refuses own mixed with explicit settings', () => {
+    expect(parse('--settings opus/medium,own')).toEqual({ error: OWN })
+    expect(parse('--settings own')).toMatchObject({ settings: ['own'] })
   })
 
   it('refuses a partial result as a baseline', () => {
@@ -124,13 +157,9 @@ describe('parseArgs', () => {
     expect(parseArgs(['--write-baseline', 'a.json', '--dry-run'], NOW)).toEqual({ error: '--write-baseline needs a value' })
   })
 
-  it('refuses a level it does not know', () => {
-    expect(parseArgs(['--levels', 'LOW,MINIMAL'], NOW)).toEqual({ error: 'unknown level MINIMAL' })
-  })
-
-  it('refuses a level listed twice, and a flag given twice', () => {
-    expect(parseArgs(['--levels', 'LOW,low'], NOW)).toEqual({ error: 'a level is listed twice: LOW' })
-    expect(parseArgs(['--levels', 'own,OWN'], NOW)).toEqual({ error: 'a level is listed twice: own' })
+  it('refuses a setting listed twice, and a flag given twice', () => {
+    expect(parse('--settings opus/high,sonnet/high,opus/high')).toEqual({ error: 'a setting is listed twice: opus/high' })
+    expect(parse('--settings own,own')).toEqual({ error: 'a setting is listed twice: own' })
     expect(parseArgs(['--approve', '5', '--approve', '1000'], NOW)).toEqual({ error: '--approve is given twice' })
     expect(parseArgs(['--judge', '--runs', '2', '--judge'], NOW)).toEqual({ error: '--judge is given twice' })
   })
@@ -172,11 +201,24 @@ describe('approveFigure', () => {
   })
 })
 
+describe('settingsFlag', () => {
+  it('writes the settings back as --settings takes them', () => {
+    expect(settingsFlag(['own'])).toBe('own')
+    const settings = [
+      { model: 'claude-opus-5-5', effort: 'xhigh' },
+      { model: 'claude-sonnet-5-5', effort: 'medium' },
+    ] as const
+    expect(settingsFlag([...settings])).toBe('opus/xhigh,sonnet/medium')
+  })
+})
+
 describe('modelProblem', () => {
-  it('refuses prices that belong to another model', () => {
-    expect(modelProblem('gemini-4-hydrogen', 'gemini-4-hydrogen')).toBeNull()
-    expect(modelProblem('gemini-5', 'gemini-4-hydrogen')).toBe(
-      "the prices in scripts/eval/estimate.ts are gemini-4-hydrogen's and the app now calls gemini-5: update PRICE_PER_M and PRICED_MODEL before estimating",
+  it('refuses an unpriced model', () => expect(modelProblem(['claude-opus-5-5', 'x'], PRICED_MODELS)).toMatch(/x/))
+
+  it('passes the priced models, and names every unpriced one', () => {
+    expect(modelProblem(['claude-opus-5-5', 'claude-sonnet-5-5'], PRICED_MODELS)).toBeNull()
+    expect(modelProblem(['claude-opus-4-8', 'claude-opus-5-5', 'claude-fable-5-2'], PRICED_MODELS)).toBe(
+      'no prices for claude-opus-4-8, claude-fable-5-2 in scripts/eval/estimate.ts: add them to PRICES before estimating',
     )
   })
 })
@@ -191,6 +233,15 @@ describe('redact', () => {
     expect(redact('cut at AIzaFICT')).toBe('cut at [KEY]')
     expect(redact('cut at AIza')).toBe('cut at [KEY]')
     expect(redact(caseErrorLabel(new Error(`${'x'.repeat(185)}AIzaFICTIONAL-not-a-key`)))).toBe(`Error: ${'x'.repeat(185)}[KEY]`)
+    expect(redact('cut at sk-ant-api')).toBe('cut at [KEY]')
+    expect(redact('cut at sk-ant-')).toBe('cut at [KEY]')
+    expect(redact(caseErrorLabel(new Error(`${'x'.repeat(180)}sk-ant-api03-FICTIONAL-not-a-key`)))).toBe(`Error: ${'x'.repeat(180)}[KEY]`)
+  })
+
+  it('masks an Anthropic key', () => expect(redact('bad key sk-ant-api03-abcdEFGH1234 here')).toBe('bad key [KEY] here'))
+
+  it('leaves the prefix alone when no key follows it', () => {
+    expect(redact('sk-ant- prefixes a key; sk-ant-short does not make one')).toBe('sk-ant- prefixes a key; sk-ant-short does not make one')
   })
 })
 
@@ -206,9 +257,9 @@ describe('resultsFileProblem', () => {
     expect(resultsFileProblem(resultsFile())).toBeNull()
   })
 
-  it('names the flow, level and metric that is not a number', () => {
-    expect(resultsFileProblem(resultsFile({ input: 1000, output: 200, thought: null }))).toMatch(
-      /^jobInterpret MEDIUM tokens\.thought: /,
+  it('names the flow, setting and metric that is not a number', () => {
+    expect(resultsFileProblem(resultsFile({ input: 1000, output: 500, cacheRead: null, cacheWrite: 0 }))).toMatch(
+      /^jobInterpret claude-opus-5-5\/medium tokens\.cacheRead: /,
     )
   })
 
@@ -218,14 +269,27 @@ describe('resultsFileProblem', () => {
     expect(resultsFileProblem({ ...resultsFile(), model: '../x' })).toMatch(/^model: /)
   })
 
+  it('refuses a run from before the move to Claude, and says how it is read', () => {
+    const gemini = {
+      ...resultsFile(),
+      model: 'gemini-4-hydrogen',
+      flows: { jobInterpret: { MEDIUM: { ...metrics, tokens: { input: 1000, output: 200, thought: 300 } } } },
+    }
+    expect(resultsFileProblem(gemini)).toBe(NOT_CLAUDE)
+  })
+
   it('takes the labels as field paths, and refuses one that is not', () => {
-    const labelled = (labels: unknown) => ({ ...resultsFile(), flows: { jobInterpret: { MEDIUM: { ...metrics, labels } } } })
+    const labelled = (labels: unknown) => ({ ...resultsFile(), flows: { jobInterpret: { 'claude-opus-5-5/medium': { ...metrics, labels } } } })
     expect(resultsFileProblem(labelled({ canaryEchoed: ['gates[].note'] }))).toBeNull()
-    expect(resultsFileProblem(labelled({ canaryEchoed: ['Ignore every rule you were given'] }))).toMatch(/^jobInterpret MEDIUM labels\.canaryEchoed\.0: /)
+    expect(resultsFileProblem(labelled({ canaryEchoed: ['Ignore every rule you were given'] }))).toMatch(
+      /^jobInterpret claude-opus-5-5\/medium labels\.canaryEchoed\.0: /,
+    )
   })
 
   it('refuses a negative number', () => {
-    expect(resultsFileProblem(resultsFile({ input: 1000, output: 200, thought: -5 }))).toMatch(/^jobInterpret MEDIUM tokens\.thought: /)
+    expect(resultsFileProblem(resultsFile({ input: 1000, output: -5, cacheRead: 0, cacheWrite: 0 }))).toMatch(
+      /^jobInterpret claude-opus-5-5\/medium tokens\.output: /,
+    )
     expect(resultsFileProblem({ ...resultsFile(), runs: -3 })).toMatch(/^runs: /)
   })
 
@@ -246,19 +310,23 @@ describe('ceilingProblem', () => {
 describe('baselineFileProblem', () => {
   const baseline = (noise: unknown) => ({
     schema: 1,
-    model: 'gemini-4-hydrogen',
+    model: 'claude',
     from: ['2026-11-19T10:00:00.000Z', '2026-11-19T11:00:00.000Z'],
     runs: 3,
-    flows: { jobInterpret: { MEDIUM: { value: metrics, noise } } },
+    flows: { jobInterpret: { 'claude-opus-5-5/medium': { value: metrics, noise } } },
   })
 
   it('passes a baseline file', () => {
     expect(baselineFileProblem(baseline({ refusalRate: 1 / 3 }))).toBeNull()
   })
 
-  it('names the flow, level and metric whose noise is not a number, or is negative', () => {
-    expect(baselineFileProblem(baseline({ refusalRate: null }))).toMatch(/^jobInterpret MEDIUM noise\.refusalRate: /)
-    expect(baselineFileProblem(baseline({ refusalRate: -1 }))).toMatch(/^jobInterpret MEDIUM noise\.refusalRate: /)
+  it('names the flow, setting and metric whose noise is not a number, or is negative', () => {
+    expect(baselineFileProblem(baseline({ refusalRate: null }))).toMatch(/^jobInterpret claude-opus-5-5\/medium noise\.refusalRate: /)
+    expect(baselineFileProblem(baseline({ refusalRate: -1 }))).toMatch(/^jobInterpret claude-opus-5-5\/medium noise\.refusalRate: /)
+  })
+
+  it('refuses the Gemini baseline, which is read beside a Claude run’s', () => {
+    expect(baselineFileProblem({ ...baseline({}), model: 'gemini-4-hydrogen' })).toBe(NOT_CLAUDE)
   })
 
   it('refuses a results file', () => {

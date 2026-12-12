@@ -1,13 +1,14 @@
 /**
- * Output schemas for every flow. Genkit validates the model's response against these
- * before a flow ever sees it, so they are the boundary between "a model said something"
- * and "the app has data". Each mirrors a `src/lib/types.ts` interface — the SchemaGuards
- * block at the bottom fails the build if the two drift apart.
+ * Output schemas for every flow. `generateStructured` (`src/ai/model.ts`) validates the model's
+ * response against these before a flow ever sees it, so they are the boundary between "a model
+ * said something" and "the app has data". Each mirrors a `src/lib/types.ts` interface — the
+ * SchemaGuards block at the bottom fails the build if the two drift apart.
  *
  * `z` comes from 'genkit', not 'zod': Genkit re-exports its own zod instance and schemas
  * built with a second copy would not validate. See docs/notes/deps.md.
  */
 import { z } from 'genkit'
+import { STANDARD_KEYS } from '@/ai/prompts/profileIngest'
 import type {
   AcceptedRewrite,
   ArtifactScope,
@@ -122,6 +123,22 @@ export const ProfileIngestOutSchema = z.object({
   }),
 })
 
+/**
+ * What profileIngest asks the model for: the stored shape, with `standardAnswers` closed to the
+ * eight keys the prompt lists, each one required. The stored record keeps its open `z.record` —
+ * every profile written before this exists against it — but an open object cannot be sent: the
+ * structured-output API wants every object closed. So the eight keys are now pinned by the schema
+ * as well as the prompt, and an answer that drops one is a schema miss the retry sees.
+ */
+export const ProfileIngestWireSchema = ProfileIngestOutSchema.extend({
+  standardAnswers: z.object(
+    Object.fromEntries(STANDARD_KEYS.map((key) => [key, z.string()])) as Record<
+      (typeof STANDARD_KEYS)[number],
+      z.ZodString
+    >,
+  ),
+})
+
 /** jobInterpret: a job description in, the parsed posting out. */
 export const JobInterpretOutSchema = z.object({
   company: z.string(),
@@ -138,6 +155,25 @@ export const FormParseOutSchema = z.object({
   questions: z.array(z.object({ q: z.string(), constraints: QConstraintsSchema })),
   scope: ArtifactScopeSchema,
   scopeEvidence: z.string(),
+})
+
+/**
+ * What formParse asks the model for: the stored shape, but with `limit` and `unit` required and
+ * `.nullable()`, never `.optional()`. Optional, they were the only keys in the schema Claude could
+ * leave out, and it did: in the owner's run of 2026-12-10 "Max 500 characters" was missing from 6
+ * reads of 6, second looks told the limit word for word included (docs/notes/deps.md, "formParse's
+ * limits (2026-12-10)"). The flow turns `null` back into an absent key before anything reads the
+ * answer, so the record, and every consumer, keeps the shape it had.
+ */
+export const FormParseWireSchema = FormParseOutSchema.extend({
+  questions: z.array(
+    FormParseOutSchema.shape.questions.element.extend({
+      constraints: QConstraintsSchema.extend({
+        limit: z.number().nullable(),
+        unit: z.enum(['words', 'chars']).nullable(),
+      }),
+    }),
+  ),
 })
 
 /** answerDraft: one question in, a cited draft out (plus what it could not answer). */
@@ -278,6 +314,7 @@ export const ResumeFindingsOutSchema = z.object({
 export type ProfileIngestOut = z.infer<typeof ProfileIngestOutSchema>
 export type JobInterpretOut = z.infer<typeof JobInterpretOutSchema>
 export type FormParseOut = z.infer<typeof FormParseOutSchema>
+export type FormParseWire = z.infer<typeof FormParseWireSchema>
 export type AnswerDraftOut = z.infer<typeof AnswerDraftOutSchema>
 export type ClarifyDraftOut = z.infer<typeof ClarifyDraftOutSchema>
 export type ReconcileOut = z.infer<typeof ReconcileOutSchema>
@@ -308,6 +345,10 @@ export type SchemaGuards = [
   Assert<Mutual<JobInterpretOut, ParsedJob>>,
   Assert<Mutual<FormParseOut['questions'][number], Pick<Question, 'q' | 'constraints'>>>,
   Assert<Mutual<FormParseOut['questions'][number]['constraints'], QConstraints>>,
+  // The form's read is the record's schema extended in two places, and these name them: `limit`
+  // and `unit` are nullable on the wire, where Claude must state them, and optional on the record.
+  Assert<Mutual<FormParseWire['questions'][number]['constraints']['limit'], NonNullable<QConstraints['limit']> | null>>,
+  Assert<Mutual<FormParseWire['questions'][number]['constraints']['unit'], NonNullable<QConstraints['unit']> | null>>,
   Assert<Mutual<FormParseOut['scope'], ArtifactScope>>,
   Assert<Mutual<Pick<AnswerDraftOut, 'text' | 'citations'>, NonNullable<Question['draft']>>>,
   Assert<Mutual<AnswerDraftOut['citations'][number], Citation>>,
@@ -342,10 +383,11 @@ export type SchemaGuards = [
   Assert<Mutual<AssignmentTranscribeOut, Pick<Assignment, 'text'>>>,
   // The guide's output and its record differ in exactly two places, and both are named here
   // rather than waved through: `timeLimit` and a step's `budget` are nullable on the wire
-  // because Gemini's structured output returns `null` and not absence, and optional on the
-  // record because a stored `null` would put an empty quotation on screen. Everything else
-  // stays pinned in both directions, so a field added to the guide and forgotten in the schema
-  // is a build failure. `plan` and `brief` are split out only to say those two things.
+  // because Gemini's structured output, which they were written for, returned `null` and not
+  // absence, and optional on the record because a stored `null` would put an empty quotation on
+  // screen. Everything else stays pinned in both directions, so a field added to the guide and
+  // forgotten in the schema is a build failure. `plan` and `brief` are split out only to say
+  // those two things.
   Assert<Mutual<Omit<TakeHomeSynthesizeOut, 'plan' | 'brief'>, Pick<TakeHomeGuide, 'reported' | 'askRecruiter' | 'caveats'>>>,
   Assert<Mutual<Omit<TakeHomeSynthesizeOut['brief'], 'timeLimit'>, Omit<TakeHomeGuide['brief'], 'timeLimit'>>>,
   Assert<Mutual<TakeHomeSynthesizeOut['brief']['timeLimit'], NonNullable<TakeHomeGuide['brief']['timeLimit']> | null>>,
@@ -358,10 +400,17 @@ export type SchemaGuards = [
 
 /**
  * processDigest: one write-up in, what a candidate should take from it out. Quotes are
- * verified in code afterwards; the schema only bounds the counts.
+ * verified in code afterwards; the schema only bounds the counts. `stages` is required and a
+ * stage's `duration` and `covers` are `.nullable()`, never `.optional()`: Claude leaves out a key
+ * it may omit (`FormParseWireSchema`), and a length left out here is one the map, which sees only
+ * the digest, tells the candidate no write-up gives. The stages go to the synthesis alone; the
+ * stored `CommunityGuide` keeps the fields it had.
  */
 export const ProcessDigestOutSchema = z.object({
   takeaways: z.array(z.string()).max(5),
+  stages: z
+    .array(z.object({ name: z.string().min(1), duration: z.string().nullable(), covers: z.string().nullable() }))
+    .max(8),
   questionsReported: z.array(z.string()).max(12),
   quotes: z.array(z.string()).max(3),
   publishedAt: z.string().nullable(),
@@ -375,8 +424,9 @@ const confidence = z.enum(['posting', 'community', 'inferred'])
 
 /**
  * processSynthesize: the loop, from the evidence. Nullable rather than optional for the
- * fields the model may leave out — Gemini's structured output handles `null` and not absence.
- * The guard in `src/lib/research/guard.ts` enforces what the schema cannot say.
+ * fields the model may leave out — Gemini's structured output, which it was written for, handled
+ * `null` and not absence. The guard in `src/lib/research/guard.ts` enforces what the schema
+ * cannot say.
  */
 export const ProcessSynthesizeOutSchema = z.object({
   stages: z.array(

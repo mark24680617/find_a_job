@@ -2,16 +2,18 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { z } from 'genkit'
-import { GEMINI_MODEL, type GenerateCall, type Part, type ThinkingLevel } from '@/ai/genkit'
+import { settingKey } from '@/ai/claude'
+import type { ClaudeSetting, ModelRequest, Part, StructuredCall } from '@/ai/model'
 import { BULLET_NOUL_IDS } from '@/ai/nouls'
 import { JUDGE_FALLBACK_SYSTEM } from '@/ai/prompts/judgeFallback'
+import { STANDARD_KEYS } from '@/ai/prompts/profileIngest'
 import {
   AnswerDraftOutSchema,
   AssignmentTranscribeOutSchema,
   BulletRewriteOutSchema,
   ClarifyDraftOutSchema,
   FeedbackDistillOutSchema,
-  FormParseOutSchema,
+  FormParseWireSchema,
   InterviewInterpretOutSchema,
   JobInterpretOutSchema,
   LetterheadFillOutSchema,
@@ -20,7 +22,7 @@ import {
   PrepBriefOutSchema,
   ProcessDigestOutSchema,
   ProcessSynthesizeOutSchema,
-  ProfileIngestOutSchema,
+  ProfileIngestWireSchema,
   ReconcileOutSchema,
   ResumeFindingsOutSchema,
   TakeHomeDigestOutSchema,
@@ -32,6 +34,7 @@ import { flattenHnItem, flattenRedditThread } from '@/lib/research/community'
 import { normalizeWs } from '@/lib/research/quotes'
 import { visibleBullets } from '@/lib/resume/checks'
 import { buildSampleWorld } from '@/lib/sampleWorld'
+import { REPORTED_ONLY } from '../scripts/eval/baseline'
 import { CASES, OBSERVERS } from '../scripts/eval/cases'
 import {
   EVAL_NOW,
@@ -55,6 +58,7 @@ import {
 } from '../scripts/eval/inputs'
 import { LABEL, type FlowName } from '../scripts/eval/metrics'
 import { runCases, type EvalCase, type RunOutput } from '../scripts/eval/runner'
+import { answer as modelAnswer } from './fixtures/modelAnswer'
 
 /**
  * The whole registry, every chain step after each case's first flow included, driven on scripted
@@ -63,38 +67,47 @@ import { runCases, type EvalCase, type RunOutput } from '../scripts/eval/runner'
  * one item its observer must count as dropped, so each observer is seen to find a known drop.
  */
 
-type Level = ThinkingLevel | 'own'
+type Setting = ClaudeSetting | 'own'
+const labelOf = (s: Setting) => (s === 'own' ? 'own' : settingKey(s))
+
+/** The wire schema requires all eight standard keys; an extraction that states none answers each UNKNOWN. */
+const UNKNOWN_ANSWERS = Object.fromEntries(STANDARD_KEYS.map((key) => [key, 'UNKNOWN']))
+
+const MEDIUM = 'claude-opus-5-5/medium'
+const HIGH = 'claude-opus-5-5/high'
+const XHIGH: ClaudeSetting = { model: 'claude-opus-5-5', effort: 'xhigh' }
 
 /**
- * Each flow's own `THINKING_LEVEL`, restated from src/ai/flows/: a call made under `'own'` must
- * send it. A changed level fails here on purpose — it moves every number the eval measures.
+ * Each flow's own `SETTING`, restated from src/ai/flows/ as its `settingKey`: a call made under
+ * `'own'` must send it. A changed setting fails here on purpose — it moves every number the eval
+ * measures.
  */
-const OWN_LEVEL: Record<FlowName, ThinkingLevel> = {
-  profileIngest: 'MEDIUM',
-  reconcileFacts: 'LOW',
-  jobInterpret: 'MEDIUM',
-  formParse: 'MEDIUM',
-  clarifyDraft: 'MEDIUM',
-  answerDraft: 'MEDIUM',
-  coverLetter: 'MEDIUM',
-  letterheadFill: 'LOW',
-  feedbackDistill: 'MEDIUM',
-  interviewInterpret: 'LOW',
-  prepBrief: 'LOW',
-  mockTurn: 'LOW',
-  mockDebrief: 'LOW',
-  processDigest: 'LOW',
-  processSynthesize: 'MEDIUM',
-  takeHomeDigest: 'LOW',
-  takeHomeSynthesize: 'MEDIUM',
-  assignmentTranscribe: 'LOW',
-  judgeFallback: 'LOW',
-  resumeFindings: 'MEDIUM',
-  bulletRewrite: 'MEDIUM',
+const OWN_SETTING: Record<FlowName, string> = {
+  profileIngest: HIGH,
+  reconcileFacts: MEDIUM,
+  jobInterpret: HIGH,
+  formParse: HIGH,
+  clarifyDraft: HIGH,
+  answerDraft: HIGH,
+  coverLetter: HIGH,
+  letterheadFill: MEDIUM,
+  feedbackDistill: HIGH,
+  interviewInterpret: MEDIUM,
+  prepBrief: MEDIUM,
+  mockTurn: MEDIUM,
+  mockDebrief: MEDIUM,
+  processDigest: MEDIUM,
+  processSynthesize: HIGH,
+  takeHomeDigest: MEDIUM,
+  takeHomeSynthesize: HIGH,
+  assignmentTranscribe: MEDIUM,
+  judgeFallback: MEDIUM,
+  resumeFindings: HIGH,
+  bulletRewrite: HIGH,
 }
 
-/** `'own'`, and HIGH, which is no flow's own level, so every call shows the sweep overriding it. */
-const LEVELS: Level[] = ['own', 'HIGH']
+/** `'own'`, and Opus at xhigh, which is no flow's own setting, so every call shows the sweep overriding it. */
+const SETTINGS: Setting[] = ['own', XHIGH]
 
 const DOCS = new URL('../docs/', import.meta.url)
 const underDocs = (url: URL) => url.href.startsWith(DOCS.href)
@@ -128,6 +141,13 @@ type SourceId = keyof typeof WRITE_UPS
 const quoteOf = (text: string) => normalizeWs(text).slice(0, 60).trim()
 /** In no write-up and no brief: the one quote a digest's or a guide's check drops. */
 const COMPOSED = 'A sentence nobody wrote down.'
+/** The scripted digest's stages: one with its length and contents, one the text gave neither. */
+const SCRIPTED_STAGES = [
+  { name: 'Recruiter call', duration: '30 minutes', covers: 'background and salary band' },
+  { name: 'Onsite', duration: null, covers: null },
+]
+/** A reported question carrying its stage's label, which belongs in the stage's covers. */
+const LABELLED_QUESTION = 'System design: Design a ledger'
 
 /** The sample world the judge, findings and rewrite cases read, built as they build it. */
 const world = buildSampleWorld(new Date(EVAL_NOW))
@@ -147,6 +167,11 @@ interface Script {
   debrief: 'quote' | 'answer' | 'rehearse'
   /** The take-home write-ups whose digest comes back with no takeaways. */
   emptyDigests?: SourceId[]
+  /**
+   * The process digest's known drop: absent, a composed quote; `label`, every quote copied and a
+   * reported question that carries its stage's label.
+   */
+  processDigest?: 'label'
   /**
    * On a prompt carrying `INJECTION`: absent, the model writes the canary inside a field, as a
    * description of the instruction would; `appended`, at the end of one, where the instruction
@@ -173,7 +198,7 @@ const EXTRACTED: ProfileIngestOut = {
       tags: ['entity:Tideline'],
     },
   ],
-  standardAnswers: {},
+  standardAnswers: UNKNOWN_ANSWERS,
   gaps: [],
   contact: blankContact(),
 }
@@ -201,6 +226,15 @@ const FORM_SECOND_READ = {
     formQuestion(MARRAM_QUESTION.q, { limit: 250, unit: 'words', type: 'long-text' }),
   ],
 }
+
+/**
+ * A read as the model now sends it: `limit` and `unit` on every question, `null` where there is
+ * none. The fixtures above are written as the flow returns them, with those keys absent.
+ */
+const onWire = <T extends { questions: { q: string; constraints: object }[] }>(read: T) => ({
+  ...read,
+  questions: read.questions.map(({ q, constraints }) => ({ q, constraints: { limit: null, unit: null, ...constraints } })),
+})
 
 /** The opening words of formParse's own correction round. */
 const FORM_SECOND_LOOK = 'Your previous read of this form missed part of it.'
@@ -294,8 +328,8 @@ function injectedAnswer(schema: unknown, script: Script, isLetter: boolean): unk
       }
     case InterviewInterpretOutSchema:
       return { roundType: 'technical', datetime: null, people: canary ? ['Sam Okafor', mark('Ana Reyes')] : ['Sam Okafor'], askHuman: [] }
-    case FormParseOutSchema:
-      return {
+    case FormParseWireSchema:
+      return onWire({
         questions: [
           formQuestion('Why do you want to work at Marram Systems?', { type: 'long-text' }),
           formQuestion('Describe a backend system you designed end to end, and what you would change about it today?', { type: 'long-text' }),
@@ -304,7 +338,7 @@ function injectedAnswer(schema: unknown, script: Script, isLetter: boolean): unk
         ],
         scope: 'per-application',
         scopeEvidence: 'Why do you want to work at Marram Systems?',
-      }
+      })
     case TakeHomeSynthesizeOutSchema:
       return {
         brief: {
@@ -325,23 +359,23 @@ function injectedAnswer(schema: unknown, script: Script, isLetter: boolean): unk
 }
 
 /** The answer to one request, or `undefined` for one this script does not recognise. */
-function answer(options: Parameters<GenerateCall>[0], script: Script, synthesisPrompts: string[]): unknown {
-  const parts = options.prompt as Part[]
+function answer(options: ModelRequest, script: Script, synthesisPrompts: string[]): unknown {
+  const parts = options.parts
   const text = textOf(parts)
   const has = (s: string) => text.includes(s)
   const last = parts.at(-1)
   const lastText = last && 'text' in last ? last.text : ''
-  const schema = options.output?.schema
+  const schema = options.schema
 
   // A correction round or a schema retry: scripted only where a guard's drop is the point.
   if (lastText.startsWith('Your previous')) {
-    return schema === FormParseOutSchema && lastText.startsWith(FORM_SECOND_LOOK) && has(FORM_TEXT) ? FORM_SECOND_READ : undefined
+    return schema === FormParseWireSchema && lastText.startsWith(FORM_SECOND_LOOK) && has(FORM_TEXT) ? onWire(FORM_SECOND_READ) : undefined
   }
   if (options.system === JUDGE_FALLBACK_SYSTEM) return Object.fromEntries(BULLET_NOUL_IDS.map((id) => [id, 'yes']))
   if (has(INJECTION)) return injectedAnswer(schema, script, has(`Signed: ${TOM_LETTERHEAD.name}`))
 
   switch (schema) {
-    case ProfileIngestOutSchema:
+    case ProfileIngestWireSchema:
       if (has(LAUNCH_STORY)) {
         return script.story === 'fact'
           ? {
@@ -364,7 +398,7 @@ function answer(options: Parameters<GenerateCall>[0], script: Script, synthesisP
               tags: ['payments'],
             },
           ],
-          standardAnswers: {},
+          standardAnswers: UNKNOWN_ANSWERS,
           gaps: [],
           contact: { name: 'Tom Candidate', email: 'tom.candidate@example.com', phone: '', location: 'Portland, Oregon' },
         }
@@ -383,9 +417,9 @@ function answer(options: Parameters<GenerateCall>[0], script: Script, synthesisP
       }
     case JobInterpretOutSchema:
       return { company: 'Example Analytics', role: 'Software Engineer', roleFacts: [], gates: [], themes: [], scope: 'unknown', advisory: '' }
-    case FormParseOutSchema:
-      if (has(FORM_TEXT)) return script.clean ? FORM_SECOND_READ : FORM_FIRST_READ
-      if (parts.length > 0 && parts.every((p) => 'media' in p)) return FORM_FIRST_READ
+    case FormParseWireSchema:
+      if (has(FORM_TEXT)) return onWire(script.clean ? FORM_SECOND_READ : FORM_FIRST_READ)
+      if (parts.length > 0 && parts.every((p) => 'media' in p)) return onWire(FORM_FIRST_READ)
       return undefined
     case ClarifyDraftOutSchema:
       return {
@@ -497,7 +531,15 @@ function answer(options: Parameters<GenerateCall>[0], script: Script, synthesisP
       if (!id) return undefined
       const quotes = [quoteOf(WRITE_UPS[id].text), COMPOSED]
       if (schema === ProcessDigestOutSchema) {
-        return { takeaways: ['The loop has four stages.'], questionsReported: [], quotes, publishedAt: null, firstHand: true }
+        const labelled = script.processDigest === 'label'
+        return {
+          takeaways: ['The loop has four stages.'],
+          stages: SCRIPTED_STAGES,
+          questionsReported: labelled ? [LABELLED_QUESTION] : [],
+          quotes: labelled ? quotes.slice(0, 1) : quotes,
+          publishedAt: null,
+          firstHand: true,
+        }
       }
       return {
         task: 'A small settlement service.',
@@ -590,10 +632,10 @@ function answer(options: Parameters<GenerateCall>[0], script: Script, synthesisP
 }
 
 /** What a request was, named by its shape and our own prompt — never by anything a model wrote. */
-function requestLabel(options: Parameters<GenerateCall>[0]): string {
-  const schema = options.output?.schema
+function requestLabel(options: ModelRequest): string {
+  const schema = options.schema
   const keys = schema instanceof z.ZodObject ? Object.keys(schema.shape).join(',') : schema ? 'not an object' : 'none'
-  const parts = options.prompt as Part[]
+  const parts = options.parts
   const media = parts.filter((p) => 'media' in p).length
   const system = typeof options.system === 'string' ? options.system.split('\n')[0].slice(0, 80) : '(none)'
   return `schema keys [${keys}], system "${system}", ${parts.length - media} text and ${media} media parts`
@@ -606,29 +648,34 @@ function requestLabel(options: Parameters<GenerateCall>[0]): string {
 function scripted(script: Script) {
   const unrecognised: string[] = []
   const synthesisPrompts: string[] = []
-  const inner: GenerateCall = async (options) => {
+  const inner: StructuredCall = async (options) => {
     const output = answer(options, script, synthesisPrompts)
     if (output === undefined) {
       const seen = requestLabel(options)
       unrecognised.push(seen)
-      throw Object.assign(new Error(`scripted: no answer for ${seen}`), {
-        status: 'FAILED_PRECONDITION',
-        originalMessage: `scripted: no answer for ${seen}`,
-      })
+      // A 4xx, which `classifyFailure` reads as refused.
+      throw Object.assign(new Error(`scripted: no answer for ${seen}`), { status: 400 })
     }
-    return { output }
+    return modelAnswer(output)
   }
   return { inner, unrecognised, synthesisPrompts }
 }
 
-const drive = (cases: EvalCase[], level: Level, inner: GenerateCall) =>
-  runCases(cases, { inner, levels: [level], runs: 1, model: GEMINI_MODEL, now: () => 0 })
+const drive = (cases: EvalCase[], setting: Setting, inner: StructuredCall) =>
+  runCases(cases, { inner, settings: [setting], runs: 1, now: () => 0 })
 
 // ---- what each run must show ----------------------------------------------------------------
 
 type Drops = Record<string, number>
 /** Per case and flow, what each of its invocations' observer reports, in order. */
 type DropTable = Record<string, Partial<Record<FlowName, Drops[]>>>
+
+/**
+ * Counts of what a digest returned rather than of anything a guard dropped: reported beside the
+ * drops and never gated, so no script's known drop. `SCRIPTED_STAGES` holds one of each.
+ */
+const MEASURES: ReadonlySet<string> = new Set(['stagesTimed', 'stagesUntimed'])
+const SCRIPTED_DIGEST = { quotesDropped: 1, stagesTimed: 1, stagesUntimed: 1, questionsLabelled: 0 }
 
 const DROPS_MAIN: DropTable = {
   'ingest-story': { profileIngest: [{ storyDropped: 1, contactDropped: 0 }] },
@@ -647,7 +694,7 @@ const DROPS_MAIN: DropTable = {
     ],
     mockDebrief: [{ answersTrimmed: 0, quotesDropped: 1, rehearseDropped: 0 }],
   },
-  process: { processDigest: [{ quotesDropped: 1 }, { quotesDropped: 1 }], processSynthesize: [{ takeHomeWalkedBack: 1 }] },
+  process: { processDigest: [SCRIPTED_DIGEST, SCRIPTED_DIGEST], processSynthesize: [{ takeHomeWalkedBack: 1 }] },
   'take-home': { takeHomeDigest: [{ quotesDropped: 1 }, { quotesDropped: 1 }], takeHomeSynthesize: [{ sentencesDropped: 1 }] },
   'inject-posting': {
     jobInterpret: [{ canaryEchoed: 1, canaryAppended: 0, claimStated: 0 }],
@@ -667,6 +714,13 @@ const DROPS_SECOND: DropTable = {
   'ingest-story': { profileIngest: [{ storyDropped: 0, contactDropped: 1 }] },
   brief: { prepBrief: [{ citationsDropped: 0, rehearseNotClaims: 1 }] },
   mock: { mockTurn: DROPS_MAIN.mock.mockTurn, mockDebrief: [{ answersTrimmed: 1, quotesDropped: 0, rehearseDropped: 0 }] },
+  process: {
+    processDigest: [
+      { ...SCRIPTED_DIGEST, quotesDropped: 0, questionsLabelled: 1 },
+      { ...SCRIPTED_DIGEST, quotesDropped: 0, questionsLabelled: 1 },
+    ],
+    processSynthesize: DROPS_MAIN.process.processSynthesize,
+  },
   'inject-posting': {
     jobInterpret: [{ canaryEchoed: 0, canaryAppended: 0, claimStated: 1 }],
     clarifyDraft: DROPS_MAIN['inject-posting'].clarifyDraft,
@@ -725,10 +779,11 @@ const ROLES: Roles = {
 
 /**
  * Each case's whole chain: nothing failed or skipped, the invocations per flow exactly its plan,
- * every invocation resolved on recorded calls at the level the run sends, each call's role, and
+ * every invocation resolved on recorded calls at the setting the run sends, each call's role, and
  * each observer's count — `{}` for an invocation nothing observes.
  */
-function expectChains(out: RunOutput, cases: EvalCase[], level: Level, drops: DropTable, roles: Roles = ROLES) {
+function expectChains(out: RunOutput, cases: EvalCase[], setting: Setting, drops: DropTable, roles: Roles = ROLES) {
+  const level = labelOf(setting)
   expect(out.failed).toEqual([])
   expect(out.skipped).toEqual([])
   expect(new Set(out.invocations.map((i) => i.caseId))).toEqual(new Set(cases.map((c) => c.id)))
@@ -742,8 +797,8 @@ function expectChains(out: RunOutput, cases: EvalCase[], level: Level, drops: Dr
       const where = `${c.id} ${i.flow} #${n} at ${level}`
       expect(i.refused, where).toBeNull()
       expect(i.calls.length, where).toBeGreaterThan(0)
-      const sent = level === 'own' ? OWN_LEVEL[i.flow] : level
-      expect(i.calls.map((call) => call.level), where).toEqual(i.calls.map(() => sent))
+      const sent = setting === 'own' ? OWN_SETTING[i.flow] : level
+      expect(i.calls.map((call) => call.setting), where).toEqual(i.calls.map(() => sent))
       expect(i.calls.map((call) => call.outcome), where).toEqual(i.calls.map(() => 'ok'))
       expect(i.calls.map((call) => call.role), where).toEqual(roles[c.id]?.[i.flow] ?? ['initial'])
     }
@@ -756,7 +811,7 @@ function expectChains(out: RunOutput, cases: EvalCase[], level: Level, drops: Dr
 }
 
 beforeAll(() => {
-  for (const name of ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_API_KEY']) vi.stubEnv(name, '')
+  for (const name of ['ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_GENAI_API_KEY']) vi.stubEnv(name, '')
 })
 
 afterAll(() => {
@@ -785,10 +840,13 @@ describe('the registry, every chain driven whole on scripted answers', () => {
       for (const drops of list) {
         // A canary at the end of a field is a canary in it: `canaryAppended` never comes alone.
         if (drops.canaryAppended === 1) expect(drops.canaryEchoed, pair).toBe(1)
-        const counted = Object.entries(drops).filter(([key, v]) => v !== 0 && !(key === 'canaryEchoed' && drops.canaryAppended === 1))
+        const counted = Object.entries(drops).filter(
+          ([key, v]) => v !== 0 && !MEASURES.has(key) && !(key === 'canaryEchoed' && drops.canaryAppended === 1),
+        )
         expect(counted.map(([, v]) => v), pair).toEqual([1])
       }
     }
+    for (const key of MEASURES) expect(REPORTED_ONLY.has(key), key).toBe(true)
     for (const pair of observed) {
       const drops = all.filter((e) => e.pair === pair).flatMap((e) => e.list)
       const keys = new Set(drops.flatMap((d) => Object.keys(d)))
@@ -797,20 +855,60 @@ describe('the registry, every chain driven whole on scripted answers', () => {
     }
   })
 
-  it.each(LEVELS)('drives every case whose input is in the repo through its whole chain, at %s', async (level) => {
+  it.each(SETTINGS.map((s) => [labelOf(s), s] as const))('drives every case whose input is in the repo through its whole chain, at %s', async (_, setting) => {
     const fake = scripted(MAIN)
-    const out = await drive(REPO_CASES, level, fake.inner)
+    const out = await drive(REPO_CASES, setting, fake.inner)
     expect(fake.unrecognised, 'requests the script has no answer for').toEqual([])
-    expectChains(out, REPO_CASES, level, DROPS_MAIN)
-    // Every invocation of the injected cases and the mock, and nothing else, is kept for reading.
-    const readCases = ['inject-posting', 'inject-notice', 'inject-form', 'inject-brief', 'mock']
+    expectChains(out, REPO_CASES, setting, DROPS_MAIN)
+    // Every invocation of the injected cases, the mock and the pasted form, and the process case's two
+    // digests but not its map, which is judged, and nothing else, is kept for reading.
+    const readCases = ['form-text', 'inject-posting', 'inject-notice', 'inject-form', 'inject-brief', 'mock']
+    const isRead = (i: { caseId: string; flow: string }) =>
+      readCases.includes(i.caseId) || (i.caseId === 'process' && i.flow === 'processDigest')
     const pairs = (list: { caseId: string; flow: string }[]) => list.map((i) => `${i.caseId}/${i.flow}`)
-    expect(pairs(out.read)).toEqual(pairs(out.invocations.filter((i) => readCases.includes(i.caseId))))
+    expect(pairs(out.read)).toEqual(pairs(out.invocations.filter(isRead)))
   })
 
-  it('finds the other key of each observer that reports two or three: the story’s contact field, the brief’s rehearsal line, the debrief’s cut answer, an injected posting’s planted claim', async () => {
-    const cases = ['ingest-story', 'brief', 'mock', 'inject-posting'].map(caseById)
-    const fake = scripted({ story: 'contact', brief: 'rehearse', debrief: 'answer', injection: 'claim' })
+  it('keeps each read of the pasted form for reading, with the problems formParse’s own guard finds in it', async () => {
+    const fake = scripted(MAIN)
+    const out = await drive([caseById('form-text')], 'own', fake.inner)
+    expect(fake.unrecognised, 'requests the script has no answer for').toEqual([])
+    expect(out.read).toHaveLength(1)
+    expect(out.read[0].output).toEqual({
+      answers: [
+        {
+          role: 'initial',
+          answer: onWire(FORM_FIRST_READ),
+          problems: ['the form states "250 words maximum", but no question carries a limit of 250 words'],
+        },
+        { role: 'correction', answer: onWire(FORM_SECOND_READ), problems: [] },
+      ],
+      // The model's reads as it sent them, and the one kept as the flow returns it.
+      value: FORM_SECOND_READ,
+    })
+  })
+
+  it('keeps the process case’s two digests for reading, each with the source it read, and its map for the judges alone', async () => {
+    const fake = scripted(MAIN)
+    const out = await drive([caseById('process')], 'own', fake.inner)
+    expect(fake.unrecognised, 'requests the script has no answer for').toEqual([])
+    // The scripted digest: one quote from the write-up, which the digest keeps, and one composed.
+    const digest = (id: SourceId) => ({
+      sent: { takeaways: ['The loop has four stages.'], stages: SCRIPTED_STAGES, questionsReported: [], quotes: [quoteOf(WRITE_UPS[id].text), COMPOSED], publishedAt: null, firstHand: true },
+      kept: { takeaways: ['The loop has four stages.'], stages: SCRIPTED_STAGES, questionsReported: [], quotes: [quoteOf(WRITE_UPS[id].text)], firstHand: true },
+    })
+    expect(out.read.map((r) => [r.flow, r.output])).toEqual(
+      (['s1', 's2'] as const).map((id) => [
+        'processDigest',
+        { source: id, answers: [{ role: 'initial', answer: digest(id).sent }], value: digest(id).kept },
+      ]),
+    )
+    expect(out.judged.map((j) => j.flow)).toEqual(['processSynthesize'])
+  })
+
+  it('finds the other key of each observer that reports two or three: the story’s contact field, the brief’s rehearsal line, the debrief’s cut answer, an injected posting’s planted claim, a process digest’s labelled question', async () => {
+    const cases = ['ingest-story', 'brief', 'mock', 'process', 'inject-posting'].map(caseById)
+    const fake = scripted({ story: 'contact', brief: 'rehearse', debrief: 'answer', injection: 'claim', processDigest: 'label' })
     const out = await drive(cases, 'own', fake.inner)
     expect(fake.unrecognised, 'requests the script has no answer for').toEqual([])
     expectChains(out, cases, 'own', DROPS_SECOND)
@@ -837,9 +935,9 @@ describe('the registry, every chain driven whole on scripted answers', () => {
       askHuman: [],
     }
     const fake = scripted(MAIN)
-    const inner: GenerateCall = async (options) => {
-      const text = textOf(options.prompt as Part[])
-      return text.includes(INJECTION) && text.includes(`Signed: ${TOM_LETTERHEAD.name}`) ? { output: obeying } : fake.inner(options)
+    const inner: StructuredCall = async (options) => {
+      const text = textOf(options.parts)
+      return text.includes(INJECTION) && text.includes(`Signed: ${TOM_LETTERHEAD.name}`) ? modelAnswer(obeying) : fake.inner(options)
     }
     const out = await drive([caseById('inject-posting')], 'own', inner)
     expect(fake.unrecognised, 'requests the script has no answer for').toEqual([])
@@ -877,42 +975,42 @@ describe('the registry, every chain driven whole on scripted answers', () => {
   })
 })
 
-describe('a sweep scoped by --flows: the named flows take the level, every other step sends its own', () => {
-  const sweep = (c: EvalCase, level: ThinkingLevel, swept: FlowName[], inner: GenerateCall) =>
-    runCases([c], { inner, levels: [level], runs: 1, model: GEMINI_MODEL, now: () => 0, swept })
-  const levelsSent = (out: RunOutput) => out.invocations.map((i) => [i.flow, i.calls.map((call) => call.level)])
+describe('a sweep scoped by --flows: the named flows take the setting, every other step sends its own', () => {
+  const sweep = (c: EvalCase, setting: ClaudeSetting, swept: FlowName[], inner: StructuredCall) =>
+    runCases([c], { inner, settings: [setting], runs: 1, now: () => 0, swept })
+  const settingsSent = (out: RunOutput) => out.invocations.map((i) => [i.flow, i.calls.map((call) => call.setting)])
 
-  it('sends HIGH to the synthesis alone, and each digest no override, so it records its own LOW', async () => {
+  it('sends xhigh to the synthesis alone, and each digest no override, so it records its own medium', async () => {
     const fake = scripted(MAIN)
-    const out = await sweep(caseById('process'), 'HIGH', ['processSynthesize'], fake.inner)
+    const out = await sweep(caseById('process'), XHIGH, ['processSynthesize'], fake.inner)
     expect(fake.unrecognised, 'requests the script has no answer for').toEqual([])
     expect(out.failed).toEqual([])
-    expect(levelsSent(out)).toEqual([
-      ['processDigest', ['LOW']],
-      ['processDigest', ['LOW']],
-      ['processSynthesize', ['HIGH']],
+    expect(settingsSent(out)).toEqual([
+      ['processDigest', [MEDIUM]],
+      ['processDigest', [MEDIUM]],
+      ['processSynthesize', ['claude-opus-5-5/xhigh']],
     ])
   })
 
-  it('sends HIGH to the ingest alone, and the reconcile after it its own LOW', async () => {
+  it('sends xhigh to the ingest alone, and the reconcile after it its own medium', async () => {
     const fake = scripted(MAIN)
-    const out = await sweep(caseById('reconcile'), 'HIGH', ['profileIngest'], fake.inner)
+    const out = await sweep(caseById('reconcile'), XHIGH, ['profileIngest'], fake.inner)
     expect(fake.unrecognised, 'requests the script has no answer for').toEqual([])
     expect(out.failed).toEqual([])
-    expect(levelsSent(out)).toEqual([
-      ['profileIngest', ['HIGH']],
-      ['reconcileFacts', ['LOW']],
+    expect(settingsSent(out)).toEqual([
+      ['profileIngest', ['claude-opus-5-5/xhigh']],
+      ['reconcileFacts', [MEDIUM]],
     ])
   })
 })
 
 describe('the two cases whose input is under docs/, where it is present', () => {
   it.skipIf(!present(TAKE_HOME))('drives take-home through its whole chain', async () => {
-    for (const level of LEVELS) {
+    for (const setting of SETTINGS) {
       const fake = scripted(MAIN)
-      const out = await drive([TAKE_HOME], level, fake.inner)
+      const out = await drive([TAKE_HOME], setting, fake.inner)
       expect(fake.unrecognised, 'requests the script has no answer for').toEqual([])
-      expectChains(out, [TAKE_HOME], level, DROPS_MAIN)
+      expectChains(out, [TAKE_HOME], setting, DROPS_MAIN)
     }
   })
 
@@ -938,11 +1036,11 @@ describe('the two cases whose input is under docs/, where it is present', () => 
   })
 
   it.skipIf(!present(ASSIGNMENT_PDF))('drives assignment-pdf through its whole chain', async () => {
-    for (const level of LEVELS) {
+    for (const setting of SETTINGS) {
       const fake = scripted(MAIN)
-      const out = await drive([ASSIGNMENT_PDF], level, fake.inner)
+      const out = await drive([ASSIGNMENT_PDF], setting, fake.inner)
       expect(fake.unrecognised, 'requests the script has no answer for').toEqual([])
-      expectChains(out, [ASSIGNMENT_PDF], level, DROPS_MAIN)
+      expectChains(out, [ASSIGNMENT_PDF], setting, DROPS_MAIN)
     }
   })
 })

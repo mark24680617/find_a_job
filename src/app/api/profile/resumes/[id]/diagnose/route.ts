@@ -1,6 +1,6 @@
-import { judgeWithGemini } from '@/ai/flows/judgeFallback'
+import { judgeWithModel } from '@/ai/flows/judgeFallback'
 import { runResumeFindings } from '@/ai/flows/resumeFindings'
-import { FlowOutputError } from '@/ai/genkit'
+import { FlowOutputError } from '@/ai/model'
 import { JevError, askNouls, type Judge } from '@/ai/jev'
 import { requireUser } from '@/lib/auth'
 import { utcToday } from '@/lib/dates'
@@ -13,7 +13,7 @@ import { judgeBullets } from '@/lib/resume/judge'
 import { TOOLS_OFF_MESSAGE, diagnoseCost, permitRefusal, resumeToolsEnabled, takePermit } from '@/lib/resume/meter'
 import type { DiagnoseResult } from '@/lib/types'
 
-// Diagnose, on demand: the deterministic checks, then a judgement per bullet, then one Gemini call
+// Diagnose, on demand: the deterministic checks, then a judgement per bullet, then one Claude call
 // over the failures only. Node runtime (the default): `@/lib/db` reaches Firestore through
 // firebase-admin, the judge reaches two vendors, and requireUser runs before any of them.
 //
@@ -83,7 +83,7 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     try {
       judgements = await judgeBullets(judged, resume.entries, {
         askNouls,
-        fallback: judgeWithGemini,
+        fallback: judgeWithModel,
       })
     } catch (error) {
       if (error instanceof JevError) {
@@ -129,9 +129,9 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   const diagnose: DiagnoseResult = {
     reviewedFrom: resume.addedAt,
     // One judge per run, and the honest reading of a mixed one is the weaker label: `jev` only
-    // when every judgement carries it. A run with nothing to judge is `gemini`, because the
-    // fallback is the judge this deployment always has (D5).
-    judge: (judgements.length > 0 && judgements.every((j) => j.judge === 'jev') ? 'jev' : 'gemini') as Judge,
+    // when every judgement carries it. A run with nothing to judge is `claude`, because the
+    // model fallback is the judge this deployment always has (D5).
+    judge: (judgements.length > 0 && judgements.every((j) => j.judge === 'jev') ? 'jev' : 'claude') as Judge,
     ranAt: new Date().toISOString(),
     // The stored slice drops `lines`: a per-line index list is document weight, and `runChecks`
     // over the same stored resume gives them back. On a fresh review the page recomputes them

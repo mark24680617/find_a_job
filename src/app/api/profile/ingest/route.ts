@@ -1,4 +1,6 @@
 import { runProfileIngest } from '@/ai/flows/profileIngest'
+import { FlowOutputError } from '@/ai/model'
+import type { ProfileIngestOut } from '@/ai/schemas'
 import { FetchBlockedError } from '@/adapters/types'
 import { requireUser } from '@/lib/auth'
 import { getProfile, setProfile } from '@/lib/db'
@@ -8,8 +10,8 @@ import { readSource, resolvePastedText } from '@/lib/profileSource'
 // Upload a resume PDF, paste notes, and/or hand over the address of a portfolio page; the
 // extracted facts are folded into the stored profile and the whole updated profile comes back.
 // Merge rules live in `mergeIngest`; what counts as a readable source lives in
-// `@/lib/profileSource`. Node runtime (the default): firebase-admin and the Genkit call both
-// need it.
+// `@/lib/profileSource`. Node runtime (the default): firebase-admin needs it, and the Claude call
+// runs beside it.
 //
 // This is the append path, and it appends: the same document twice writes the same facts twice.
 // The profile screen no longer uses it — it goes through `/api/profile/reconcile` and
@@ -36,7 +38,17 @@ export async function POST(req: Request): Promise<Response> {
     throw error
   }
 
-  const out = await runProfileIngest({ pdfBase64: source.pdfBase64, pastedText })
+  let out: ProfileIngestOut
+  try {
+    out = await runProfileIngest({ pdfBase64: source.pdfBase64, pastedText })
+  } catch (error) {
+    // The model call failed. Its message says how, never what the provider or the model sent, so it
+    // reaches the wire as a 422 the screen can show, not a 500 whose logged cause chain does.
+    if (error instanceof FlowOutputError) {
+      return Response.json({ error: error.message }, { status: 422 })
+    }
+    throw error
+  }
   // Read after the model call, not before: it is the slow half, and a profile read taken
   // afterwards is the freshest one available to merge into.
   const merged = mergeIngest(await getProfile(user.uid), out)

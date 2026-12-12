@@ -20,7 +20,8 @@
  * npx tsx --env-file=.env.local scripts/smoke-flows.ts letterhead
  *
  * This spends a real API call, so it is a thing you run deliberately — the unit suite
- * never touches the network. `--env-file` is what supplies GEMINI_API_KEY.
+ * never touches the network. `--env-file` is what supplies ANTHROPIC_API_KEY for every structured
+ * call, and GEMINI_API_KEY for the grounded search the process and take-home runs make.
  *
  * No top-level await: tsx compiles this to CJS, where it is a syntax error.
  */
@@ -61,7 +62,8 @@ import {
   todayIso,
 } from '../src/lib/letter/letterhead'
 import { renderLetterPdf } from '../src/lib/letter/pdf'
-import { callGenkit, type GenerateCall } from '../src/ai/genkit'
+import { callClaude } from '../src/ai/claude'
+import type { StructuredCall } from '../src/ai/model'
 import type {
   AnswerDraftOut,
   ClarifyDraftOut,
@@ -1245,15 +1247,15 @@ const since = (start: number) => ((Date.now() - start) / 1000).toFixed(1)
  * what comes back, and the difference between one call and two is most of the wait the pane has
  * to promise the person.
  *
- * It wraps `callGenkit` rather than building a client of its own, so the run this reports as the
+ * It wraps `callClaude` rather than building a client of its own, so the run this reports as the
  * product's wait goes through the same instance production goes through.
  */
-function countedGenerate(): { generate: GenerateCall; calls: () => number } {
+function countedGenerate(): { generate: StructuredCall; calls: () => number } {
   let calls = 0
   return {
     generate: (options) => {
       calls += 1
-      return callGenkit(options)
+      return callClaude(options)
     },
     calls: () => calls,
   }
@@ -1415,8 +1417,8 @@ async function smokeLetterhead(): Promise<void> {
   // guard, and a transcript that showed the survivors alone could not tell a field nobody stated
   // from a field stated in the wrong document — which is the one thing this run is for.
   let returned: LetterheadFillOut | null = null
-  const generate: GenerateCall = async (options) => {
-    const response = await callGenkit(options)
+  const generate: StructuredCall = async (options) => {
+    const response = await callClaude(options)
     returned = response.output as LetterheadFillOut
     return response
   }

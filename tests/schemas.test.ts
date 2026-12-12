@@ -10,6 +10,7 @@ import {
   MockDebriefOutSchema,
   MockTurnOutSchema,
   PrepBriefOutSchema,
+  ProcessDigestOutSchema,
   ProfileIngestOutSchema,
   ReconcileOutSchema,
   ResumeFindingsOutSchema,
@@ -583,5 +584,36 @@ describe('ResumeFindingsOutSchema', () => {
   it('rejects an askHuman that is simply absent — nullable, never optional', () => {
     const bad = { findings: [without(valid.findings[0], 'askHuman')] }
     expect(ResumeFindingsOutSchema.safeParse(bad).success).toBe(false)
+  })
+})
+
+describe('ProcessDigestOutSchema', () => {
+  const stage = { name: 'Recruiter call', duration: '30 minutes', covers: 'background, notice period and salary band' }
+  const valid = {
+    takeaways: ['The loop is a recruiter call, a take-home and an onsite.'],
+    stages: [stage, { name: 'Take-home', duration: null, covers: null }],
+    questionsReported: ['Design a ledger'],
+    quotes: [],
+    publishedAt: null,
+    firstHand: true,
+  }
+
+  it('accepts a digest whose stages state a length and contents, or null where the text gives none', () => {
+    expect(ProcessDigestOutSchema.parse(valid)).toEqual(valid)
+    expect(ProcessDigestOutSchema.safeParse({ ...valid, stages: [] }).success).toBe(true)
+  })
+
+  it('rejects a digest with no stages key — required, as an empty list says the text describes none', () => {
+    expect(ProcessDigestOutSchema.safeParse(without(valid, 'stages')).success).toBe(false)
+  })
+
+  it('rejects a stage whose duration or covers is simply absent — nullable, never optional', () => {
+    expect(ProcessDigestOutSchema.safeParse({ ...valid, stages: [without(stage, 'duration')] }).success).toBe(false)
+    expect(ProcessDigestOutSchema.safeParse({ ...valid, stages: [without(stage, 'covers')] }).success).toBe(false)
+  })
+
+  it('rejects a stage with no name, and more than eight stages', () => {
+    expect(ProcessDigestOutSchema.safeParse({ ...valid, stages: [{ ...stage, name: '' }] }).success).toBe(false)
+    expect(ProcessDigestOutSchema.safeParse({ ...valid, stages: Array(9).fill(stage) }).success).toBe(false)
   })
 })

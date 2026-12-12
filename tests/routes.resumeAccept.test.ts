@@ -45,7 +45,7 @@ vi.mock('@/lib/resume/meter', async (importOriginal) => ({
 }))
 vi.mock('@/lib/resume/judge', () => ({ judgeBullets }))
 vi.mock('@/ai/jev', () => ({ askNouls, JevError }))
-vi.mock('@/ai/flows/judgeFallback', () => ({ judgeWithGemini: vi.fn() }))
+vi.mock('@/ai/flows/judgeFallback', () => ({ judgeWithModel: vi.fn() }))
 
 import { POST } from '@/app/api/profile/resumes/[id]/rewrite/accept/route'
 import { permitRefusal, TOOLS_OFF_MESSAGE } from '@/lib/resume/meter'

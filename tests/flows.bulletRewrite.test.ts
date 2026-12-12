@@ -1,8 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
 import { runBulletRewrite, type BulletRewriteInput } from '@/ai/flows/bulletRewrite'
-import { FlowOutputError, type GenerateCall } from '@/ai/genkit'
+import { FlowOutputError, type StructuredCall } from '@/ai/model'
 import { BulletRewriteOutSchema, type BulletRewriteOut } from '@/ai/schemas'
 import type { AnsweredAsk, Fact } from '@/lib/types'
+import { answer } from './fixtures/modelAnswer'
 
 const rewrite = (over: Partial<BulletRewriteOut['rewrites'][number]> = {}) => ({
   bulletId: 'b7',
@@ -81,21 +82,18 @@ const out = (over: Partial<BulletRewriteOut['rewrites'][number]> = {}): BulletRe
 })
 
 const returning = (...outputs: BulletRewriteOut[]) => {
-  const generate = vi.fn<GenerateCall>()
-  for (const output of outputs) generate.mockImplementationOnce(() => Promise.resolve({ output }))
+  const generate = vi.fn<StructuredCall>()
+  for (const output of outputs) generate.mockImplementationOnce(() => Promise.resolve(answer(output)))
   // Anything past the scripted answers would be a call this flow is not allowed to make.
   generate.mockImplementation(() => Promise.reject(new Error('unexpected extra model call')))
   return generate
 }
 
-interface SentRequest {
-  system?: string
-  prompt: { text?: string }[]
-  output: { schema: unknown }
-  config: { thinkingConfig: { thinkingLevel: string } }
+const sent = (g: ReturnType<typeof returning>, n: number) => g.mock.calls[n][0]
+const correction = (g: ReturnType<typeof returning>) => {
+  const last = sent(g, 1).parts.at(-1)
+  return last && 'text' in last ? last.text : ''
 }
-const sent = (g: ReturnType<typeof returning>, n: number) => g.mock.calls[n][0] as unknown as SentRequest
-const correction = (g: ReturnType<typeof returning>) => sent(g, 1).prompt.at(-1)?.text ?? ''
 
 const refusal = async (o: BulletRewriteOut, i = input()) => {
   const generate = returning(o, o)
@@ -113,10 +111,10 @@ const message = async (o: BulletRewriteOut, i = input()) => {
 }
 
 describe('runBulletRewrite — the request', () => {
-  it('thinks at MEDIUM and sends no sampling parameter', async () => {
+  it('asks Opus at high effort', async () => {
     const generate = returning(out({ text: 'Ran the payments service.', citations: [{ claimSpan: 'the payments service', factId: 'f1', resumeSpan: null }] }))
     await runBulletRewrite(input(), generate)
-    expect(sent(generate, 0).config).toEqual({ thinkingConfig: { thinkingLevel: 'MEDIUM' } })
+    expect(sent(generate, 0).setting).toEqual({ model: 'claude-opus-5-5', effort: 'high' })
     expect(sent(generate, 0).system).toContain('You rewrite resume bullets')
   })
 
